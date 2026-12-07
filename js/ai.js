@@ -190,18 +190,21 @@ class AIRacer {
     const laneStep = st.laneChangeRate * dt;
     this.laneOffset += Math.max(-laneStep, Math.min(laneStep, laneTarget - this.laneOffset));
 
-    // Physical separation from other rivals so cars never clip into each other
+    // Physical separation from other rivals in road-lane space so cars never clip into each other
     if (otherAIs) {
+      const Lsep = L;
       for (let i = 0; i < otherAIs.length; i++) {
         const other = otherAIs[i];
         if (other === this) continue;
-        const dist = other.position.distanceTo(this.position);
-        const minSep = 2.6;
-        if (dist < minSep && dist > 0.01) {
-          const sepNormal = this.position.clone().sub(other.position).normalize();
-          const overlap = minSep - dist;
-          this.position.add(sepNormal.clone().multiplyScalar(overlap * 0.5));
-          other.position.sub(sepNormal.multiplyScalar(overlap * 0.5));
+        let dU = this.progressU - other.progressU;
+        if (dU > 0.5) dU -= 1.0;
+        else if (dU < -0.5) dU += 1.0;
+        const longSep = Math.abs(dU * Lsep);
+        const latSep = this.laneOffset - other.laneOffset;
+        if (longSep < 4.5 && Math.abs(latSep) < 2.15) {
+          const push = (2.15 - Math.abs(latSep)) * 0.5 * (latSep >= 0 ? 1 : -1);
+          this.laneOffset = Math.max(-w, Math.min(w, this.laneOffset + push * Math.min(1, dt * 10)));
+          other.laneOffset = Math.max(-w, Math.min(w, other.laneOffset - push * Math.min(1, dt * 10)));
         }
       }
     }
@@ -248,6 +251,7 @@ class AIRacer {
     }
 
     // 8. Check collision with Player Car
+    if (this._hitCooldown > 0) this._hitCooldown -= dt;
     if (playerCar) {
       this.checkPlayerCollision(playerCar);
     }
@@ -262,26 +266,118 @@ class AIRacer {
   }
 
   checkPlayerCollision(player) {
-    const dist = this.position.distanceTo(player.position);
-    const minDist = 3.2;
+    // Ignore cars on a separate bridge / tunnel elevation deck
+    const dy = player.position.y - this.position.y;
+    if (Math.abs(dy) > 2.2) return;
 
-    if (dist < minDist && dist > 0.01) {
-      const normal = player.position.clone().sub(this.position).normalize();
-      const penetration = minDist - dist;
+    const dx = player.position.x - this.position.x;
+    const dz = player.position.z - this.position.z;
+    if (dx * dx + dz * dz > 24.0) return;
 
-      // Push both apart
-      player.position.add(normal.clone().multiplyScalar(penetration * 0.6));
-      this.position.sub(normal.clone().multiplyScalar(penetration * 0.4));
+    // Strictly horizontal 2D Oriented Bounding Box (SAT) collision in the XZ plane.
+    // Prevents any vertical impulse from driving the player car down into the road surface.
+    const aiFwd3 = this.getForward();
+    const afLen = Math.hypot(aiFwd3.x, aiFwd3.z) || 1.0;
+    const afX = aiFwd3.x / afLen, afZ = aiFwd3.z / afLen;
+    const arX = afZ, arZ = -afX;
 
-      // Velocity exchange
-      const relativeVel = player.velocity.clone().sub(this.getForward().multiplyScalar(this.speedMs));
-      const impactSpeed = relativeVel.length();
+    const plLen = Math.hypot(player.forward.x, player.forward.z) || 1.0;
+    const pfX = player.forward.x / plLen, pfZ = player.forward.z / plLen;
+    const prX = pfZ, prZ = -pfX;
 
-      if (impactSpeed > 3.0) {
-        player.velocity.add(normal.clone().multiplyScalar(impactSpeed * 0.4));
-        if (window.Sound) window.Sound.playCollisionSound(Math.min(1.0, impactSpeed / 10));
-        if (window.Environment) window.Environment.emitSparks(player.position, player.velocity);
+    const HW = 0.96; // half-width (m)
+    const HL = 2.16; // half-length (m)
+    const axes = [
+      [arX, arZ],
+      [afX, afZ],
+      [prX, prZ],
+      [pfX, pfZ]
+    ];
+
+    let minOverlap = Infinity;
+    let nx = 0, nz = 1;
+    for (let i = 0; i < 4; i++) {
+      const ux = axes[i][0];
+      const uz = axes[i][1];
+      const centerProj = dx * ux + dz * uz;
+      const extentAI = HW * Math.abs(arX * ux + arZ * uz) + HL * Math.abs(afX * ux + afZ * uz);
+      const extentPl = HW * Math.abs(prX * ux + prZ * uz) + HL * Math.abs(pfX * ux + pfZ * uz);
+      const overlap = (extentAI + extentPl) - Math.abs(centerProj);
+      if (overlap <= 0) return;
+      if (overlap < minOverlap) {
+        minOverlap = overlap;
+        const sign = centerProj >= 0 ? 1 : -1;
+        nx = ux * sign;
+        nz = uz * sign;
       }
+    }
+
+    // 1. Horizontal positional separation (never modifies player.position.y)
+    const playerShare = 0.58;
+    const aiShare = 0.42;
+    player.position.x += nx * minOverlap * playerShare;
+    player.position.z += nz * minOverlap * playerShare;
+
+    // Move rival cleanly in road-spline coordinates so it does not snap back onto the player next frame
+    const aiPushX = -nx * minOverlap * aiShare;
+    const aiPushZ = -nz * minOverlap * aiShare;
+    const laneDirX = -afZ, laneDirZ = afX; // direction of increasing laneOffset (tangent x up)
+    this.laneOffset = Math.max(
+      -this.maxLaneOffset,
+      Math.min(this.maxLaneOffset, this.laneOffset + (aiPushX * laneDirX + aiPushZ * laneDirZ))
+    );
+    const L = this.track.trackLength || 2500;
+    const aiPushFwd = aiPushX * afX + aiPushZ * afZ;
+    this.progressU = (((this.progressU + aiPushFwd / L) % 1.0) + 1.0) % 1.0;
+
+    const targetQuat = this._targetQuat || (this._targetQuat = new THREE.Quaternion());
+    this.track.surfacePose(this.progressU, this.laneOffset, window.CAR_RIDE_OFFSET, this.position, targetQuat);
+    if (this.car && this.car.group) {
+      this.car.group.position.copy(this.position);
+    }
+
+    // 2. Horizontal rigid-body velocity exchange (only when closing into each other: vn < 0)
+    const aiVx = afX * this.speedMs;
+    const aiVz = afZ * this.speedMs;
+    const relVx = player.velocity.x - aiVx;
+    const relVz = player.velocity.z - aiVz;
+    const vn = relVx * nx + relVz * nz;
+
+    if (vn < 0) {
+      const closingSpeed = -vn;
+      const restitution = 0.22;
+      const impulse = closingSpeed * (1.0 + restitution);
+
+      player.velocity.x += nx * impulse * playerShare;
+      player.velocity.z += nz * impulse * playerShare;
+      player.velocity.y = 0;
+
+      // Slight contact rubbing friction along collision tangent
+      const tx = -nz, tz = nx;
+      const vt = relVx * tx + relVz * tz;
+      const frictionImpulse = Math.max(-closingSpeed * 0.15, Math.min(closingSpeed * 0.15, vt * 0.12));
+      player.velocity.x -= tx * frictionImpulse;
+      player.velocity.z -= tz * frictionImpulse;
+
+      // Transfer longitudinal momentum to rival
+      const aiFwdDelta = -(nx * afX + nz * afZ) * impulse * aiShare;
+      this.speedMs = Math.max(0, Math.min(115, this.speedMs + aiFwdDelta));
+      this.speedKmh = this.speedMs * 3.6;
+
+      if (closingSpeed > 2.2 && (!this._hitCooldown || this._hitCooldown <= 0)) {
+        this._hitCooldown = 0.14;
+        if (window.Sound) window.Sound.playCollisionSound(Math.min(1.0, closingSpeed / 14));
+        if (window.Environment) {
+          const contactPt = new THREE.Vector3(
+            (this.position.x + player.position.x) * 0.5,
+            player.position.y,
+            (this.position.z + player.position.z) * 0.5
+          );
+          window.Environment.emitSparks(contactPt, player.velocity);
+        }
+      }
+    } else {
+      player.velocity.y = 0;
     }
   }
 }

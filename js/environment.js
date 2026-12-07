@@ -238,6 +238,8 @@ class EnvironmentSystem {
     });
 
     this.skyMesh = new THREE.Mesh(skyGeo, this.skyMaterial);
+    this.skyMesh.renderOrder = -1000;
+    this.skyMesh.frustumCulled = false;
     this.scene.add(this.skyMesh);
   }
 
@@ -482,18 +484,22 @@ class EnvironmentSystem {
   }
 
   setRoadWetness(isWet) {
-    if (!this.track || !this.track.materials.road) return;
-    const roadMat = this.track.materials.road;
-    if (isWet) {
-      // Natural wet tarmac with puddles (dielectric with water film)
-      roadMat.roughness = 0.28;
-      roadMat.metalness = 0.04;
-    } else {
-      // Photorealistic dry matte asphalt (strictly zero metalness)
-      roadMat.roughness = 0.92;
-      roadMat.metalness = 0.0;
+    if (!this.track) return;
+    if (this.track.setWetness) {
+      this.track.setWetness(isWet);
     }
-    roadMat.needsUpdate = true;
+    if (!this.track.materials || !this.track.materials.road) return;
+    const roadMat = this.track.materials.road;
+    if (!roadMat.userData || !roadMat.userData.roadUniforms) {
+      if (isWet) {
+        roadMat.roughness = 0.28;
+        roadMat.metalness = 0.04;
+      } else {
+        roadMat.roughness = 0.92;
+        roadMat.metalness = 0.0;
+      }
+      roadMat.needsUpdate = true;
+    }
   }
 
   emitSparks(pos, velocity) {

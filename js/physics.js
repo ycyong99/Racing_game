@@ -283,14 +283,20 @@ class VehiclePhysics {
       this.velocity.multiplyScalar(Math.pow(0.7, dt * 60));
     }
 
-    // Integrate Position
-    this.position.add(this.velocity.clone().multiplyScalar(dt));
+    // Constrain velocity to the horizontal plane (vertical height is governed by the road surface)
+    this.velocity.y = 0;
+    if (!Number.isFinite(this.velocity.x) || !Number.isFinite(this.velocity.z)) {
+      this.velocity.set(0, 0, 0);
+    }
 
-    // 8. Suspension, Pitch & Roll (Weight Transfer)
-    const targetPitch = (longAccel / 9.81) * 0.055; // Brake dive / Accel squat
-    const targetRoll = -(currentLateralSpd / 20.0) * 0.065; // Roll in corners
-    this.pitchAngle += (targetPitch - this.pitchAngle) * dt * 10;
-    this.rollAngle += (targetRoll - this.rollAngle) * dt * 10;
+    // Integrate Position
+    this.position.addScaledVector(this.velocity, dt);
+
+    // 8. Suspension, Pitch & Roll (Weight Transfer, clamped to physical bump stops)
+    const targetPitch = Math.max(-0.12, Math.min(0.12, (longAccel / 9.81) * 0.055)); // Brake dive / Accel squat
+    const targetRoll = Math.max(-0.14, Math.min(0.14, -(currentLateralSpd / 20.0) * 0.065)); // Roll in corners
+    this.pitchAngle += (targetPitch - this.pitchAngle) * Math.min(1.0, dt * 10);
+    this.rollAngle += (targetRoll - this.rollAngle) * Math.min(1.0, dt * 10);
 
     // Active rear wing angle (flips up under heavy braking as airbrake!)
     const targetWing = (input.brake > 0.4 && this.speedKmh > 70) ? 0.65 : 0.08;
@@ -340,7 +346,9 @@ class VehiclePhysics {
     this.rpm += (targetRpm - this.rpm) * dt * 14;
   }
 
-  handleTrackAlignmentAndCollisions(dt) {
+  handleTrackAlignmentAndCollisions(dt, postCollision = false) {
+    this.velocity.y = 0;
+
     if (!this.track) {
       // Ground plane fallback
       this.position.y = 0.38;
@@ -348,16 +356,14 @@ class VehiclePhysics {
     }
 
     // Query track height, normal, and boundary
-    const trackInfo = this.track.getTrackInfoAt(this.position);
+    let trackInfo = this.track.getTrackInfoAt(this.position);
     if (!trackInfo) return;
-
-    // Smoothly adhere to track surface elevation
-    const targetY = trackInfo.elevation + 0.38;
-    this.position.y += (targetY - this.position.y) * dt * 18;
 
     // Road surface normal, smoothed; the car body is drawn tilted to it (see CarModel.update)
     if (!this.groundNormal) this.groundNormal = trackInfo.normal.clone();
-    this.groundNormal.lerp(trackInfo.normal, Math.min(1, dt * 10)).normalize();
+    if (!postCollision) {
+      this.groundNormal.lerp(trackInfo.normal, Math.min(1, dt * 10)).normalize();
+    }
 
     // Track barrier / guardrail collision detection
     const distFromCenter = trackInfo.distFromCenter;
@@ -387,32 +393,51 @@ class VehiclePhysics {
 
         // Barely any bounce: the car stays against the wall rather than springing off it
         this.velocity.copy(tangentVel).addScaledVector(pushDir, -impactVelocity * 0.05);
+        this.velocity.y = 0;
 
         // Trigger collision audio & sparks
-        if (window.Sound && Math.abs(impactVelocity) > 2.0) {
-          window.Sound.playCollisionSound(Math.min(1.0, Math.abs(impactVelocity) / 12));
-        }
-        if (window.Environment) {
-          window.Environment.emitSparks(this.position, this.velocity);
+        if (!postCollision) {
+          if (window.Sound && Math.abs(impactVelocity) > 2.0) {
+            window.Sound.playCollisionSound(Math.min(1.0, Math.abs(impactVelocity) / 12));
+          }
+          if (window.Environment) {
+            window.Environment.emitSparks(this.position, this.velocity);
+          }
         }
       }
 
-      // Rubbing drag while touching the wall (tuned per 60 Hz frame, scaled by dt): ~45% speed lost per second of scraping
-      this.velocity.multiplyScalar(Math.pow(0.99, dt * 60));
+      if (!postCollision) {
+        // Rubbing drag while touching the wall (tuned per 60 Hz frame, scaled by dt): ~45% speed lost per second of scraping
+        this.velocity.multiplyScalar(Math.pow(0.99, dt * 60));
 
-      // Ease the nose away from the wall so the car glances off instead of grinding into it
-      const noseIntoWall = -this.forward.dot(pushDir);
-      if (noseIntoWall > 0 && this.velocity.dot(this.forward) > 1.0) {
-        const flatFwd = new THREE.Vector3(this.forward.x, 0, this.forward.z).normalize();
-        const along = flatFwd.clone().addScaledVector(pushDir, -flatFwd.dot(pushDir));
-        if (along.lengthSq() > 1e-4) {
-          along.normalize();
-          const angle = Math.atan2(flatFwd.z * along.x - flatFwd.x * along.z, flatFwd.dot(along));
-          const deltaYaw = angle * Math.min(1.0, 6.0 * dt);
-          this.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), deltaYaw));
-          this.updateVectors();
+        // Ease the nose away from the wall so the car glances off instead of grinding into it
+        const noseIntoWall = -this.forward.dot(pushDir);
+        if (noseIntoWall > 0 && this.velocity.dot(this.forward) > 1.0) {
+          const flatFwd = new THREE.Vector3(this.forward.x, 0, this.forward.z).normalize();
+          const along = flatFwd.clone().addScaledVector(pushDir, -flatFwd.dot(pushDir));
+          if (along.lengthSq() > 1e-4) {
+            along.normalize();
+            const angle = Math.atan2(flatFwd.z * along.x - flatFwd.x * along.z, flatFwd.dot(along));
+            const deltaYaw = angle * Math.min(1.0, 6.0 * dt);
+            this.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), deltaYaw));
+            this.updateVectors();
+          }
         }
       }
+
+      // Re-sample road surface height at the clamped position (important on banked curves)
+      trackInfo = this.track.getTrackInfoAt(this.position) || trackInfo;
+    }
+
+    // Adhere strictly to track surface elevation; solid floor clamp prevents ever sinking into asphalt
+    const targetY = trackInfo.elevation + 0.38;
+    if (!postCollision) {
+      this.position.y += (targetY - this.position.y) * Math.min(1.0, dt * 22);
+    }
+    if (!Number.isFinite(this.position.y) || this.position.y < targetY - 0.02) {
+      this.position.y = targetY;
+    } else if (this.position.y > targetY + 0.28) {
+      this.position.y = targetY + 0.28;
     }
   }
 }

@@ -82,7 +82,7 @@ class GameEngine {
 
     const width = window.innerWidth;
     const height = window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(65, width / height, 0.1, 1500);
+    this.camera = new THREE.PerspectiveCamera(65, width / height, 0.1, 2800);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
@@ -132,6 +132,9 @@ class GameEngine {
     });
     window.Environment = this.environment;
     this.environment.applyPreset(this.currentTimeOfDay);
+    if (this.track && this.track.setTimeOfDay) {
+      this.track.setTimeOfDay(this.currentTimeOfDay);
+    }
     if (this.playerCar && this.playerCar.setHeadlightsMode) {
       this.playerCar.setHeadlightsMode(this.currentTimeOfDay);
     }
@@ -174,7 +177,46 @@ class GameEngine {
     } catch (e) {}
 
     this.startCountdown();
+    this.initPerfBenchmarkMode();
     this.animate();
+  }
+
+  // Opt-in telemetry badge & scenario loader active ONLY when ?perf=1 is in the URL
+  initPerfBenchmarkMode() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('perf') !== '1') return;
+
+    const trk = params.get('track');
+    if (trk && ['alpine', 'canyon', 'city'].includes(trk) && trk !== this.currentTrackId) {
+      this.loadTrack(trk);
+    }
+    const q = params.get('quality');
+    if (q && ['ultra', 'high', 'medium', 'mobile'].includes(q)) {
+      this.setGraphicsQuality(q, false);
+    }
+    const tod = params.get('time');
+    if (tod) {
+      this.setTimeOfDay(tod);
+    }
+    document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('active'));
+    const cd = document.getElementById('countdown-overlay');
+    if (cd) cd.style.display = 'none';
+    this.raceState.status = 'FREEROAM';
+
+    const uParam = parseFloat(params.get('u'));
+    if (Number.isFinite(uParam) && this.track) {
+      const p = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const f = this.track.surfacePose(uParam, 0.0, 0.38, p, quat);
+      this.playerPhysics.reset(p, Math.atan2(f.tangent.x, f.tangent.z), true);
+      for (let i = 0; i < 18; i++) this.updateCamera(0.05);
+    }
+
+    const badge = document.createElement('div');
+    badge.id = 'perf-overlay';
+    badge.style.cssText = 'position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:99999;background:rgba(6,10,18,0.88);color:#00ffcc;border:1px solid rgba(0,255,204,0.4);padding:4px 10px;border-radius:6px;font:700 11px monospace;pointer-events:none;';
+    document.body.appendChild(badge);
+    this._perfState = { el: badge, frames: 0, accMs: 0, lastT: performance.now() };
   }
 
   bestLapKey() {
@@ -850,8 +892,9 @@ class GameEngine {
     }
 
     // 2. Build new track
-    this.track = new RaceTrack({ scene: this.scene, trackId: trackId });
-    this.track.setLowPowerLighting(this.graphicsQuality === 'mobile');
+    this.track = new RaceTrack({ scene: this.scene, trackId: trackId, quality: this.graphicsQuality });
+    this.track.setGraphicsQuality(this.graphicsQuality);
+    if (this.track.setTimeOfDay) this.track.setTimeOfDay(this.currentTimeOfDay);
 
     // 3. Update player physics and reset to new start line
     this.playerPhysics.track = this.track;
@@ -866,6 +909,9 @@ class GameEngine {
     if (this.environment) {
       this.environment.track = this.track;
       this.environment.applyPreset(this.currentTimeOfDay);
+    if (this.track && this.track.setTimeOfDay) {
+      this.track.setTimeOfDay(this.currentTimeOfDay);
+    }
     }
 
     // 6. Update HUD mini-map bounds & name toast
@@ -887,6 +933,10 @@ class GameEngine {
 
     if (this.environment) {
       this.environment.applyPreset(time);
+    }
+
+    if (this.track && this.track.setTimeOfDay) {
+      this.track.setTimeOfDay(time);
     }
 
     if (this.playerCar && this.playerCar.setHeadlightsMode) {
@@ -1015,14 +1065,18 @@ class GameEngine {
     document.querySelectorAll('.btn-quality').forEach(b => b.classList.toggle('selected', b.getAttribute('data-quality') === q));
     // Mobile drops the dozens of streetlight/tunnel lights (lamps still glow) along with shadows and bloom
     if (this.track && this.track.setLowPowerLighting) this.track.setLowPowerLighting(q === 'mobile');
-    //            pixel ratio cap      shadow map  bloom/MSAA/blur  HDR sky
+    //            pixel ratio cap      shadow map  bloom/MSAA/blur  HDR sky  view dist
     const TIERS = {
-      ultra:  { pixelRatio: 2.0,  shadows: 4096, post: true,  sky: '2k' },  // desktop default
-      high:   { pixelRatio: 1.5,  shadows: 2048, post: true,  sky: '2k' },
-      medium: { pixelRatio: 1.0,  shadows: 1024, post: false, sky: '1k' },
-      mobile: { pixelRatio: 1.25, shadows: 0,    post: false, sky: '1k' }   // phone default
+      ultra:  { pixelRatio: 2.0,  shadows: 4096, post: true,  sky: '2k', far: 2800 },  // desktop default
+      high:   { pixelRatio: 1.5,  shadows: 2048, post: true,  sky: '2k', far: 2650 },
+      medium: { pixelRatio: 1.0,  shadows: 1024, post: false, sky: '1k', far: 2150 },
+      mobile: { pixelRatio: 1.25, shadows: 0,    post: false, sky: '1k', far: 1600 }   // phone default
     };
     const tier = TIERS[q] || TIERS.ultra;
+    if (this.camera && this.camera.far !== tier.far) {
+      this.camera.far = tier.far;
+      this.camera.updateProjectionMatrix();
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, tier.pixelRatio));
     this.renderer.shadowMap.enabled = tier.shadows > 0;
     if (this.environment) {
@@ -1030,8 +1084,11 @@ class GameEngine {
       this.environment.setSkyResolution(tier.sky);
     }
     if (this.postprocessing) this.postprocessing.isEnabled = tier.post;
-    // Detailed car models: full detail on Ultra/High, the light versions on Medium/Mobile
-    CarModel.setLod(q === 'ultra' || q === 'high' ? 'hi' : 'lo');
+    // Detailed car models & track PBR/scenery assets: full detail on Ultra/High, light versions on Medium/Mobile
+    const assetLod = (q === 'ultra' || q === 'high') ? 'hi' : 'lo';
+    CarModel.setLod(assetLod);
+    if (window.TrackAssets) window.TrackAssets.setLod(assetLod);
+    if (this.track && this.track.setGraphicsQuality) this.track.setGraphicsQuality(q);
     // Shadow-map toggles need materials recompiled, and the composer must match the new pixel ratio
     this.scene.traverse(obj => {
       if (obj.material) {
@@ -1094,13 +1151,15 @@ class GameEngine {
     // 3. Step Vehicle Physics
     this.playerPhysics.step(dt, effectiveInput);
 
-    // 4. Update 3D Visual Car Model
-    this.playerCar.update(this.playerPhysics, dt);
-
-    // 5. Update AI Racers
+    // 4. Update AI Racers & Resolve Car-to-Car Collisions
     if (canDrive) {
       this.aiManager.update(dt, this.playerPhysics);
+      // Re-clamp player to barriers and road surface elevation after any rival contact push
+      this.playerPhysics.handleTrackAlignmentAndCollisions(dt, true);
     }
+
+    // 5. Update 3D Visual Car Model (synced after all physics and collision resolution)
+    this.playerCar.update(this.playerPhysics, dt);
 
     // 6. Update Audio Engine
     if (window.Sound) {
@@ -1126,6 +1185,9 @@ class GameEngine {
 
     // 8. Update Camera & Post-Processing
     this.updateCamera(dt);
+    if (this.track && this.track.update) {
+      this.track.update(this.camera.position);
+    }
     if (this.postprocessing) {
       this.postprocessing.update(this.playerPhysics.speedKmh, this.playerPhysics.isNosActive);
     }
@@ -1137,10 +1199,33 @@ class GameEngine {
     this.updateTiltMeter();
 
     // 10. Render Scene
+    const tRender0 = this._perfState ? performance.now() : 0;
+    if (this._perfState) {
+      this.renderer.info.autoReset = false;
+      this.renderer.info.reset();
+    }
     if (this.postprocessing) {
       this.postprocessing.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+    }
+    if (this._perfState) {
+      this.renderer.info.autoReset = true;
+      const now = performance.now();
+      this._perfState.frames++;
+      this._perfState.accMs += (now - tRender0);
+      const wall = now - this._perfState.lastT;
+      if (wall >= 450) {
+        const fps = Math.round((this._perfState.frames * 1000) / wall);
+        const cpuMs = (this._perfState.accMs / this._perfState.frames).toFixed(2);
+        const info = this.renderer.info;
+        const lod = window.TrackAssets ? TrackAssets.lod : 'n/a';
+        this._perfState.el.textContent =
+          `FPS:${fps} | cpuRender:${cpuMs}ms | calls:${info.render.calls} | tris:${info.render.triangles} | tex:${info.memory.textures} | lod:${lod} | q:${this.graphicsQuality}`;
+        this._perfState.frames = 0;
+        this._perfState.accMs = 0;
+        this._perfState.lastT = now;
+      }
     }
   }
 }

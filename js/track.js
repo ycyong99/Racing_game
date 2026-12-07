@@ -22,26 +22,33 @@ const _worldUp = new THREE.Vector3(0, 1, 0);
 const _tiltQuat = new THREE.Quaternion();
 
 class RaceTrack {
+  static _nextId = 0;
+
   constructor(options = {}) {
     this.scene = options.scene;
     this.trackId = options.trackId || 'alpine';
+    this.ownerTag = `track_${++RaceTrack._nextId}`;
+    this.quality = options.quality || (window.TrackAssets && TrackAssets.lod === 'lo' ? 'mobile' : 'ultra');
     this.group = new THREE.Group();
 
     // Road specs (configured per track)
     this.roadWidth = 16.0;
-    this.segments = 360;
+    this.segments = (this.quality === 'mobile' || this.quality === 'medium') ? 400 : 720;
 
     // Spline curve definition
     this.curve = null;
     this.waypoints = [];
     this.trackLength = 0;
+    this.roadTelemetry = null;
 
     // Track metadata
     this.trackName = "Alpine Apex GP";
     this.trackTagline = "Grand Prix Circuit • 2.5 KM";
 
-    // Materials
+    // Materials & dynamic state
     this.materials = {};
+    this.isWet = false;
+    this.timeOfDay = 'noon';
 
     this.buildTrack(this.trackId);
 
@@ -51,14 +58,28 @@ class RaceTrack {
   }
 
   dispose() {
+    if (window.TrackAssets) {
+      TrackAssets.unbindOwner(this.ownerTag);
+    }
+    if (this.onDisposedCallbacks) {
+      this.onDisposedCallbacks.forEach(fn => fn());
+      this.onDisposedCallbacks = [];
+    }
     if (!this.group) return;
     this.group.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
+      if (obj.geometry && !obj.geometry.userData.sharedAsset) {
+        obj.geometry.dispose();
+      }
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach(m => {
-          if (m.map) m.map.dispose(); // canvas textures are per-track and would otherwise leak
-          m.dispose();
+          if (m.userData && m.userData.markingsTex) {
+            m.userData.markingsTex.dispose();
+          }
+          if (m.map && !m.map.userData.sharedAsset) m.map.dispose();
+          if (m.roughnessMap && !m.roughnessMap.userData.sharedAsset) m.roughnessMap.dispose();
+          if (m.emissiveMap && !m.emissiveMap.userData.sharedAsset) m.emissiveMap.dispose();
+          if (!m.userData || !m.userData.sharedAsset) m.dispose();
         });
       }
     });
@@ -68,12 +89,54 @@ class RaceTrack {
     this.group.clear();
   }
 
+  setWetness(isWet) {
+    this.isWet = !!isWet;
+    const w = this.isWet ? 1.0 : 0.0;
+    if (this.materials.road && this.materials.road.userData.roadUniforms) {
+      this.materials.road.userData.roadUniforms.uWetness.value = w;
+    }
+    if (this.materials.curb && this.materials.curb.userData.kerbUniforms) {
+      this.materials.curb.userData.kerbUniforms.uWetness.value = w;
+    }
+    if (this.materials.shoulder && this.materials.shoulder.userData.shoulderUniforms) {
+      this.materials.shoulder.userData.shoulderUniforms.uWetness.value = w;
+    }
+    if (this.materials.terrain && this.materials.terrain.userData.terrainUniforms) {
+      this.materials.terrain.userData.terrainUniforms.uWetness.value = w;
+    }
+  }
+
+  setGraphicsQuality(q) {
+    this.quality = q;
+    this.setLowPowerLighting(q === 'mobile');
+    if (this.materials.terrain && this.materials.terrain.userData.terrainUniforms) {
+      this.materials.terrain.userData.terrainUniforms.uMobileMode.value = (q === 'mobile' || q === 'medium') ? 1.0 : 0.0;
+    }
+    if (this.sceneryController && this.sceneryController.setQuality) {
+      this.sceneryController.setQuality(q);
+    }
+  }
+
+  setTimeOfDay(time) {
+    this.timeOfDay = time;
+    if (this.sceneryController && this.sceneryController.setTimeOfDay) {
+      this.sceneryController.setTimeOfDay(time);
+    }
+  }
+
+  update(cameraPos) {
+    if (this.sceneryController && this.sceneryController.update) {
+      this.sceneryController.update(cameraPos);
+    }
+  }
+
   buildTrack(trackId) {
     this.trackId = trackId;
     this.waypoints = [];
     this.streetlightSpots = [];
     this.streetlightLamps = [];
     this.tunnelLights = [];
+    this.sceneryController = new TrackScenery.TrackSceneryController(this);
 
     if (trackId === 'canyon') {
       this.trackName = "Akina Canyon Touge";
@@ -109,6 +172,9 @@ class RaceTrack {
       this.buildAlpineTerrainAndTrees();
       this.buildAlpineStreetlights();
     }
+
+    // 360-degree distant mountain / canyon mesa / metropolis skyline backdrop with horizon haze
+    TrackScenery.buildDistantHorizonScenery(this, this.sceneryController);
   }
 
   // =========================================================================
@@ -154,74 +220,17 @@ class RaceTrack {
   }
 
   buildAlpineMaterials() {
-    const roadCanvas = document.createElement('canvas');
-    roadCanvas.width = 1024;
-    roadCanvas.height = 1024;
-    const ctx = roadCanvas.getContext('2d');
-    ctx.fillStyle = '#24272e';
-    ctx.fillRect(0, 0, 1024, 1024);
-
-    const imgData = ctx.getImageData(0, 0, 1024, 1024);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const n = (Math.random() - 0.5) * 20;
-      data[i] = Math.max(0, Math.min(255, data[i] + n));
-      data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + n));
-      data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + n));
-    }
-    ctx.putImageData(imgData, 0, 0);
-
-    // Boundary solid lines
-    ctx.strokeStyle = '#dcdfe5';
-    ctx.lineWidth = 26;
-    ctx.beginPath();
-    ctx.moveTo(38, 0); ctx.lineTo(38, 1024);
-    ctx.moveTo(986, 0); ctx.lineTo(986, 1024);
-    ctx.stroke();
-
-    // Red inner rumble lines
-    ctx.strokeStyle = '#b81e28';
-    ctx.lineWidth = 14;
-    ctx.beginPath();
-    ctx.moveTo(60, 0); ctx.lineTo(60, 1024);
-    ctx.moveTo(964, 0); ctx.lineTo(964, 1024);
-    ctx.stroke();
-
-    // Center dashed yellow line
-    ctx.strokeStyle = '#e6b800';
-    ctx.lineWidth = 18;
-    ctx.setLineDash([55, 45]);
-    ctx.beginPath();
-    ctx.moveTo(512, 0); ctx.lineTo(512, 1024);
-    ctx.stroke();
-
-    const roadTex = new THREE.CanvasTexture(roadCanvas);
-    roadTex.colorSpace = THREE.SRGBColorSpace;
-    roadTex.anisotropy = 8; // keeps markings sharp at grazing angles (clamped to the GPU maximum)
-    roadTex.wrapS = THREE.RepeatWrapping;
-    roadTex.wrapT = THREE.RepeatWrapping;
-    roadTex.repeat.set(1, 1);
-
-    this.materials.road = new THREE.MeshStandardMaterial({
-      map: roadTex,
-      roughness: 0.92,
-      metalness: 0.0,
-      side: THREE.DoubleSide
-    });
-
-    this.materials.curb = this.createCurbMaterial('#b81e28', '#dcdfe5');
+    this.materials.road = TrackScenery.createRoadMaterial(this, this.ownerTag);
+    this.materials.curb = TrackScenery.createWornKerbMaterial('#b81e28', '#dcdfe5', this.ownerTag, 'alpine');
+    this.materials.shoulder = TrackScenery.createShoulderMaterial('alpine', this.ownerTag);
+    this.materials.terrain = TrackScenery.createBlendedTerrainMaterial('alpine', this.ownerTag);
     this.materials.guardrail = new THREE.MeshStandardMaterial({
-      color: 0x8894a4,
-      metalness: 0.75,
-      roughness: 0.38,
+      color: 0x8d99a8,
+      metalness: 0.78,
+      roughness: 0.34,
       side: THREE.DoubleSide
     });
-    this.materials.concrete = new THREE.MeshStandardMaterial({
-      color: 0x3d414a,
-      roughness: 0.95,
-      metalness: 0.0,
-      side: THREE.DoubleSide
-    });
+    this.materials.concrete = TrackScenery.createConcreteMaterial(0x787e88, this.ownerTag);
   }
 
   buildAlpineTunnel() {
@@ -316,44 +325,20 @@ class RaceTrack {
 
   buildAlpineTerrainAndTrees() {
     const profile = {
-      blendDist: 25,
-      shoulderDrop: -1.0,
-      reliefRamp: 50,
-      relief: (x, z) => Math.sin(x * 0.007) * 16 + Math.cos(z * 0.007) * 16,
-      wall: (farDist) => Math.min(60, Math.pow(farDist * 0.032, 1.6))
+      blendDist: 22,
+      shoulderDrop: -0.95,
+      reliefRamp: 48,
+      relief: (x, z) =>
+        TrackScenery.fbm2D(x * 0.0045, z * 0.0045, 4) * 24 +
+        TrackScenery.ridgeNoise2D(x * 0.0032 + 3.7, z * 0.0032 - 2.1, 3) * 24 - 7,
+      wall: (farDist, x = 0, z = 0) => {
+        const crag = 0.72 + 0.55 * TrackScenery.ridgeNoise2D(x * 0.0035 + 9.4, z * 0.0035 + 4.2, 3);
+        return Math.min(84, Math.pow(farDist * 0.035, 1.55) * crag);
+      }
     };
-    const terrainMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2e22,
-      roughness: 0.95,
-      metalness: 0.05
-    });
-    this.buildTerrainMesh(profile, terrainMat);
-
-    // Pine Trees
-    const trunkGeo = new THREE.CylinderGeometry(0.3, 0.45, 3.5, 6);
-    const foliageGeo = new THREE.ConeGeometry(2.4, 7.0, 7);
-    foliageGeo.translate(0, 4.5, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3d2817, roughness: 0.9 });
-    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x183822, roughness: 0.85 });
-
-    const treeCount = 140;
-    for (let i = 0; i < treeCount; i++) {
-      const scale = 0.8 + Math.random() * 0.6;
-      // Foliage radius is 2.4 * scale; reject spots that land on another stretch of the circuit
-      const treePos = this.findRoadsidePosition(14, 32, 2.4 * scale + 1.0);
-      if (!treePos) continue;
-      treePos.y = this.terrainHeightAt(treePos.x, treePos.z, profile) - 0.3;
-
-      const tree = new THREE.Group();
-      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-      trunk.position.y = 1.75;
-      const foliage = new THREE.Mesh(foliageGeo, foliageMat);
-      foliage.castShadow = true;
-      tree.add(trunk, foliage);
-      tree.position.copy(treePos);
-      tree.scale.set(scale, scale, scale);
-      this.group.add(tree);
-    }
+    this.buildTerrainMesh(profile, this.materials.terrain);
+    this.buildRoadShoulderMesh(profile);
+    TrackScenery.buildAlpineVegetationAndRocks(this, this.sceneryController, profile);
   }
 
   buildAlpineStreetlights() {
@@ -399,112 +384,47 @@ class RaceTrack {
   }
 
   buildCanyonMaterials() {
-    const roadCanvas = document.createElement('canvas');
-    roadCanvas.width = 1024;
-    roadCanvas.height = 1024;
-    const ctx = roadCanvas.getContext('2d');
-    ctx.fillStyle = '#1c1e24';
-    ctx.fillRect(0, 0, 1024, 1024);
-
-    // Weathered tarmac grain
-    const imgData = ctx.getImageData(0, 0, 1024, 1024);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const n = (Math.random() - 0.5) * 26;
-      data[i] = Math.max(0, Math.min(255, data[i] + n));
-      data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + n));
-      data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + n));
-    }
-    ctx.putImageData(imgData, 0, 0);
-
-    // Solid white verge boundaries
-    ctx.strokeStyle = '#dcdfe5';
-    ctx.lineWidth = 22;
-    ctx.beginPath();
-    ctx.moveTo(35, 0); ctx.lineTo(35, 1024);
-    ctx.moveTo(989, 0); ctx.lineTo(989, 1024);
-    ctx.stroke();
-
-    // Double solid yellow center line (Touge Mountain Road)
-    ctx.strokeStyle = '#e6b800';
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    ctx.moveTo(495, 0); ctx.lineTo(495, 1024);
-    ctx.moveTo(529, 0); ctx.lineTo(529, 1024);
-    ctx.stroke();
-
-    // Heavy tire drift rubber marks
-    ctx.fillStyle = 'rgba(8, 10, 14, 0.45)';
-    ctx.fillRect(180, 0, 120, 1024);
-    ctx.fillRect(720, 0, 120, 1024);
-
-    const roadTex = new THREE.CanvasTexture(roadCanvas);
-    roadTex.colorSpace = THREE.SRGBColorSpace;
-    roadTex.anisotropy = 8; // keeps markings sharp at grazing angles (clamped to the GPU maximum)
-    roadTex.wrapS = THREE.RepeatWrapping;
-    roadTex.wrapT = THREE.RepeatWrapping;
-    roadTex.repeat.set(1, 1);
-
-    this.materials.road = new THREE.MeshStandardMaterial({
-      map: roadTex,
-      roughness: 0.94,
-      metalness: 0.0,
-      side: THREE.DoubleSide
-    });
-
-    this.materials.curb = this.createCurbMaterial('#c03810', '#dcdfe5');
+    this.materials.road = TrackScenery.createRoadMaterial(this, this.ownerTag);
+    this.materials.curb = TrackScenery.createWornKerbMaterial('#c03810', '#e4dcd0', this.ownerTag, 'canyon');
+    this.materials.shoulder = TrackScenery.createShoulderMaterial('canyon', this.ownerTag);
+    this.materials.terrain = TrackScenery.createBlendedTerrainMaterial('canyon', this.ownerTag);
     this.materials.guardrail = new THREE.MeshStandardMaterial({
-      color: 0x8a6d58,
-      metalness: 0.65,
-      roughness: 0.55,
+      color: 0x8e705a,
+      metalness: 0.68,
+      roughness: 0.48,
       side: THREE.DoubleSide
     });
-    this.materials.concrete = new THREE.MeshStandardMaterial({
-      color: 0x6e3a22,
-      roughness: 0.96,
-      metalness: 0.0,
-      side: THREE.DoubleSide
-    });
+    this.materials.concrete = TrackScenery.createConcreteMaterial(0x985b3c, this.ownerTag);
   }
 
   buildCanyonScenery() {
-    // 1. Red Sandstone Canyon Terrain
-    const profile = {
-      blendDist: 22,
-      shoulderDrop: -2.3,
-      reliefRamp: 40,
-      relief: (x, z) => Math.sin(x * 0.009) * 22 + Math.cos(z * 0.009) * 22,
-      wall: (farDist) => Math.min(75, Math.pow(farDist * 0.045, 1.7))
+    // 1. Stratified Red Sandstone Canyon Terrain with Stepped Mesa Terraces & Gorge Depth
+    const terraceStep = (h, step = 9.0) => {
+      const idx = Math.floor(h / step);
+      const f = (h / step) - idx;
+      const smooth = f < 0.68 ? f * 0.32 : 0.2176 + ((f - 0.68) / 0.32) * 0.7824;
+      return (idx + smooth) * step;
     };
-    const terrainMat = new THREE.MeshStandardMaterial({
-      color: 0x6e2e1b, // Terracotta red rock
-      roughness: 0.96,
-      metalness: 0.04
-    });
-    this.buildTerrainMesh(profile, terrainMat);
+    const profile = {
+      blendDist: 20,
+      shoulderDrop: -1.8,
+      reliefRamp: 36,
+      relief: (x, z) => {
+        const raw = TrackScenery.fbm2D(x * 0.006, z * 0.006, 4) * 28 +
+                    TrackScenery.ridgeNoise2D(x * 0.004 + 2.3, z * 0.004 - 5.1, 3) * 22 - 8;
+        return terraceStep(raw, 8.5);
+      },
+      wall: (farDist, x = 0, z = 0) => {
+        const mesaMod = 0.78 + 0.48 * TrackScenery.ridgeNoise2D(x * 0.0038 - 4.2, z * 0.0038 + 7.1, 3);
+        const rawWall = Math.min(92, Math.pow(farDist * 0.048, 1.65) * mesaMod);
+        return terraceStep(rawWall, 11.0);
+      }
+    };
+    this.buildTerrainMesh(profile, this.materials.terrain);
+    this.buildRoadShoulderMesh(profile);
 
-    // 2. Sandstone Monoliths & Rock Spires along the Canyon Rim
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x8b3e24,
-      roughness: 0.92,
-      metalness: 0.08
-    });
-
-    for (let i = 0; i < 75; i++) {
-      const rockH = 20 + Math.random() * 45;
-      const rockR = 5 + Math.random() * 8;
-      // Keep the whole base footprint off the road, including tight switchbacks passing nearby
-      const rockPos = this.findRoadsidePosition(rockR + 4, 38, rockR + 1.0);
-      if (!rockPos) continue;
-      const groundY = this.terrainHeightAt(rockPos.x, rockPos.z, profile);
-
-      const rockGeo = new THREE.CylinderGeometry(rockR * 0.7, rockR, rockH, 6);
-      const rockMesh = new THREE.Mesh(rockGeo, rockMat);
-      rockMesh.position.set(rockPos.x, groundY - 1.0 + rockH * 0.5, rockPos.z);
-      rockMesh.rotation.y = Math.random() * Math.PI;
-      rockMesh.castShadow = true;
-      this.group.add(rockMesh);
-    }
+    // 2. GPU-Instanced Scanned Sandstone Boulders, Cliff Ledges, Scrub Bushes & Dry Grass
+    TrackScenery.buildCanyonVegetationAndRocks(this, this.sceneryController, profile);
 
     // 3. Canyon Stone Arch Bridge spanning over the gorge
     const bridgePt = this.curve.getPointAt(0.76);
@@ -602,250 +522,70 @@ class RaceTrack {
   }
 
   buildCityMaterials() {
-    const roadCanvas = document.createElement('canvas');
-    roadCanvas.width = 1024;
-    roadCanvas.height = 1024;
-    const ctx = roadCanvas.getContext('2d');
-    ctx.fillStyle = '#161920';
-    ctx.fillRect(0, 0, 1024, 1024);
-
-    // Micro grain
-    const imgData = ctx.getImageData(0, 0, 1024, 1024);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const n = (Math.random() - 0.5) * 16;
-      data[i] = Math.max(0, Math.min(255, data[i] + n));
-      data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + n));
-      data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + n));
-    }
-    ctx.putImageData(imgData, 0, 0);
-
-    // Cyan / Neon White Boundary lines
-    ctx.strokeStyle = '#00c8d8';
-    ctx.lineWidth = 26;
-    ctx.beginPath();
-    ctx.moveTo(35, 0); ctx.lineTo(35, 1024);
-    ctx.moveTo(989, 0); ctx.lineTo(989, 1024);
-    ctx.stroke();
-
-    // 4-Lane Dashed White Dividers
-    ctx.strokeStyle = '#dcdfe5';
-    ctx.lineWidth = 12;
-    ctx.setLineDash([40, 50]);
-    ctx.beginPath();
-    ctx.moveTo(270, 0); ctx.lineTo(270, 1024);
-    ctx.moveTo(512, 0); ctx.lineTo(512, 1024);
-    ctx.moveTo(754, 0); ctx.lineTo(754, 1024);
-    ctx.stroke();
-
-    const roadTex = new THREE.CanvasTexture(roadCanvas);
-    roadTex.colorSpace = THREE.SRGBColorSpace;
-    roadTex.anisotropy = 8; // keeps markings sharp at grazing angles (clamped to the GPU maximum)
-    roadTex.wrapS = THREE.RepeatWrapping;
-    roadTex.wrapT = THREE.RepeatWrapping;
-    roadTex.repeat.set(1, 1);
-
-    this.materials.road = new THREE.MeshStandardMaterial({
-      map: roadTex,
-      roughness: 0.88,
-      metalness: 0.0,
-      side: THREE.DoubleSide
-    });
-
-    this.materials.curb = this.createCurbMaterial('#00b4cc', '#dcdfe5');
+    this.materials.road = TrackScenery.createRoadMaterial(this, this.ownerTag);
+    this.materials.curb = TrackScenery.createWornKerbMaterial('#00a8c2', '#dcdfe5', this.ownerTag, 'city');
     this.materials.guardrail = new THREE.MeshStandardMaterial({
-      color: 0x334455,
-      metalness: 0.78,
-      roughness: 0.35,
+      color: 0x3a4d62,
+      metalness: 0.80,
+      roughness: 0.32,
       side: THREE.DoubleSide
     });
-    this.materials.concrete = new THREE.MeshStandardMaterial({
-      color: 0x1b222d,
-      roughness: 0.92,
-      metalness: 0.0,
-      side: THREE.DoubleSide
-    });
+    this.materials.concrete = TrackScenery.createConcreteMaterial(0x56606e, this.ownerTag);
   }
 
   buildCityScenery() {
-    // 1. Water Canal / Bay Plane beneath Expressway
-    const waterGeo = new THREE.PlaneGeometry(2400, 2400);
+    // 0. Concrete Expressway Viaduct Box-Girder Underside & Deck Coping
+    this.buildCityViaductDeck();
+
+    // 1. Rippling Tokyo Bay Water Surface beneath Expressway
+    const waterGeo = new THREE.PlaneGeometry(3200, 3200);
     waterGeo.rotateX(-Math.PI * 0.5);
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x050a14,
-      roughness: 0.12,
-      metalness: 0.85
-    });
+    const waterMat = TrackScenery.createRipplingBayWaterMaterial();
     const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    waterMesh.position.y = -1.2;
+    waterMesh.position.set(145, -1.2, 110);
     waterMesh.receiveShadow = true;
     this.group.add(waterMesh);
 
-    // 2. Concrete Support Piers underneath Elevated Expressway
-    // Each pier runs from the water up to just under the deck. (They used to be a fixed 30 m tall,
-    // centred at half the deck height, so most of them punched up through the road.)
+    // 2. Concrete Support Piers underneath Elevated Expressway (single GPU-instanced draw call)
+    // Each pier runs from the water up to just under the deck, skipping piers over lower roads.
     const waterY = -1.2;
+    const pierMatrices = [];
+    const tmpMat = new THREE.Matrix4();
+    const idQuat = new THREE.Quaternion();
     for (let i = 0; i < this.waypoints.length; i += 12) {
       const wp = this.waypoints[i];
       const deckY = wp.position.y - 0.5;
       if (deckY - waterY < 3.0) continue;
-      // Skip piers that would stand on a lower stretch of road passing underneath
       const q = this.queryRoad(wp.position.x, wp.position.z, 1, this.roadWidth * 0.5 + 4.0);
       if (q.lowerRoadY !== Infinity) continue;
 
       const pierH = deckY - waterY;
-      const pierGeo = new THREE.CylinderGeometry(1.4, 1.8, pierH, 8);
-      const pier = new THREE.Mesh(pierGeo, this.materials.concrete);
-      pier.position.set(wp.position.x, waterY + pierH * 0.5, wp.position.z);
-      this.group.add(pier);
+      tmpMat.compose(
+        new THREE.Vector3(wp.position.x, waterY + pierH * 0.5, wp.position.z),
+        idQuat,
+        new THREE.Vector3(1, pierH, 1)
+      );
+      pierMatrices.push(tmpMat.clone());
+    }
+    if (pierMatrices.length > 0) {
+      const pierGeo = new THREE.CylinderGeometry(1.4, 1.8, 1.0, 10);
+      const pierInst = new THREE.InstancedMesh(pierGeo, this.materials.concrete, pierMatrices.length);
+      pierMatrices.forEach((m, idx) => pierInst.setMatrixAt(idx, m));
+      pierInst.instanceMatrix.needsUpdate = true;
+      this.group.add(pierInst);
     }
 
-    // 3. Massive Suspension Bridge across Bay (u ~ 0.28 to 0.40)
-    this.buildCitySuspensionBridge();
+    // 3. Detailed Suspension Bridge across Tokyo Bay (caissons, X-braced A-frame pylons, hangers, necklace lights)
+    TrackScenery.buildDetailedSuspensionBridge(this, this.sceneryController);
 
-    // 4. Skyscraper Skyline (85+ glowing towers)
-    this.buildCitySkyscrapers();
+    // 4. Varied Architectural Skyscraper Skyline with Lit Night Windows & Rooftop Details
+    TrackScenery.buildNeoTokyoCityscape(this, this.sceneryController);
 
-    // 5. Giant Neon Billboards
-    this.buildCityNeonBillboards();
+    // 5. Overhead Expressway Sign Gantries & Neon Billboards
+    TrackScenery.buildNeoTokyoBillboards(this, this.sceneryController);
 
     // 6. Start / Finish Digital Highway Toll Gantry
     this.buildCityStartGantry();
-  }
-
-  buildCitySuspensionBridge() {
-    // Bridge span, anchored to world positions so it stays put if the circuit's control points change
-    const cableStartU = this.uNear(742, 661);
-    const cableEndU = this.uNear(811, 24);
-    const towerUs = [this.uNear(804, 510), this.uNear(833, 186)];
-    const up = new THREE.Vector3(0, 1, 0);
-
-    const towerMat = new THREE.MeshStandardMaterial({
-      color: 0xe0e6ed,
-      metalness: 0.85,
-      roughness: 0.3
-    });
-
-    // Twin 75m tall steel suspension towers, each square to the road beneath it
-    towerUs.forEach(tu => {
-      const towerGroup = new THREE.Group();
-      towerGroup.position.copy(this.curve.getPointAt(tu));
-      alignAlong(towerGroup.quaternion, this.curve.getTangentAt(tu).normalize());
-
-      // Left & Right Tower legs
-      const legGeo = new THREE.BoxGeometry(2.4, 75, 2.4);
-      const legL = new THREE.Mesh(legGeo, towerMat);
-      legL.position.set(-14.0, 37.5, 0);
-      const legR = legL.clone();
-      legR.position.x = 14.0;
-      towerGroup.add(legL, legR);
-
-      // Cross braces
-      const braceGeo = new THREE.BoxGeometry(28.0, 2.2, 1.8);
-      const brace1 = new THREE.Mesh(braceGeo, towerMat);
-      brace1.position.set(0, 68, 0);
-      const brace2 = brace1.clone();
-      brace2.position.set(0, 48, 0);
-      towerGroup.add(brace1, brace2);
-
-      // Red aviation warning lights on top
-      const beaconMat = new THREE.MeshStandardMaterial({ color: 0xff0022, emissive: 0xff0022, emissiveIntensity: 4.0 });
-      const bGeo = new THREE.SphereGeometry(0.6, 8, 8);
-      const bL = new THREE.Mesh(bGeo, beaconMat);
-      bL.position.set(-14.0, 75.5, 0);
-      const bR = bL.clone();
-      bR.position.x = 14.0;
-      towerGroup.add(bL, bR);
-
-      this.group.add(towerGroup);
-    });
-
-    // Main Suspension Cable (Catenary curve approximation)
-    const cableMat = new THREE.MeshStandardMaterial({ color: 0x99aabb, metalness: 0.9, roughness: 0.2 });
-    for (let side = -1; side <= 1; side += 2) {
-      const cablePts = [];
-      for (let s = 0; s <= 20; s++) {
-        const u = cableStartU + (s / 20) * (cableEndU - cableStartU);
-        const pt = this.curve.getPointAt(u % 1.0);
-        const tan = this.curve.getTangentAt(u % 1.0).normalize();
-        const r = new THREE.Vector3().crossVectors(tan, up).normalize();
-        const tMid = Math.abs((s / 20) - 0.5) * 2.0; // 0 at center, 1 at ends
-        const cableY = pt.y + 4.0 + (tMid * tMid * 48.0);
-        cablePts.push(pt.clone().add(r.multiplyScalar(side * 14.0)).setY(cableY));
-      }
-      const cableCurve = new THREE.CatmullRomCurve3(cablePts);
-      const cableGeo = new THREE.TubeGeometry(cableCurve, 30, 0.25, 8, false);
-      const cableMesh = new THREE.Mesh(cableGeo, cableMat);
-      this.group.add(cableMesh);
-    }
-  }
-
-  buildCitySkyscrapers() {
-    // 90 Architectural skyscraper towers lining the metropolis loop
-    const buildingColors = [0x0f1824, 0x141f2d, 0x19283a, 0x0c121c];
-    const windowEmissives = [0x00f0ff, 0xffaa00, 0xff0077, 0xddffff];
-
-    for (let i = 0; i < 90; i++) {
-      const w = 22 + Math.random() * 26;
-      const d = 22 + Math.random() * 26;
-      const h = 45 + Math.random() * 95;
-      // Building footprint radius (half-diagonal) must clear every part of the expressway
-      const halfDiag = Math.hypot(w, d) * 0.5;
-      const bPos = this.findRoadsidePosition(halfDiag + 3, 80, halfDiag);
-      if (!bPos) continue;
-
-      const bGeo = new THREE.BoxGeometry(w, h, d);
-      const color = buildingColors[Math.floor(Math.random() * buildingColors.length)];
-      const emissive = windowEmissives[Math.floor(Math.random() * windowEmissives.length)];
-
-      const bMat = new THREE.MeshStandardMaterial({
-        color: color,
-        roughness: 0.35,
-        metalness: 0.8,
-        emissive: emissive,
-        emissiveIntensity: 0.04 + Math.random() * 0.12 // faint glow; reads as lit glass, not a light panel
-      });
-
-      const bMesh = new THREE.Mesh(bGeo, bMat);
-      bMesh.position.set(bPos.x, h * 0.5 - 1.0, bPos.z);
-      bMesh.castShadow = true;
-      this.group.add(bMesh);
-
-      // Roof antenna with red beacon
-      if (h > 90) {
-        const antGeo = new THREE.CylinderGeometry(0.2, 0.4, 18, 6);
-        const ant = new THREE.Mesh(antGeo, this.materials.guardrail);
-        ant.position.set(bPos.x, h + 9, bPos.z);
-        this.group.add(ant);
-      }
-    }
-  }
-
-  buildCityNeonBillboards() {
-    const billboardConfigs = [
-      { u: this.uNear(55, 647), text: "APEX", color: 0x00ffcc },
-      { u: this.uNear(596, 820), text: "CYBER", color: 0xff0077 },
-      { u: this.uNear(464, -519), text: "NITRO", color: 0xffaa00 },
-      { u: this.uNear(-334, -494), text: "SHUTO", color: 0x00f0ff },
-      { u: this.uNear(-312, 466), text: "TOKYO", color: 0x39ff14 }
-    ];
-
-    billboardConfigs.forEach(cfg => {
-      const pt = this.curve.getPointAt(cfg.u);
-      const tangent = this.curve.getTangentAt(cfg.u).normalize();
-      const up = new THREE.Vector3(0, 1, 0);
-
-      const boardGeo = new THREE.BoxGeometry(16.0, 5.0, 0.8);
-      const boardMat = new THREE.MeshStandardMaterial({
-        color: 0x080c14,
-        emissive: cfg.color,
-        emissiveIntensity: 3.5
-      });
-      const board = new THREE.Mesh(boardGeo, boardMat);
-      board.position.copy(pt).add(up.clone().multiplyScalar(12.0));
-      alignAlong(board.quaternion, tangent);
-      this.group.add(board);
-    });
   }
 
   buildCityStartGantry() {
@@ -1006,7 +746,7 @@ class RaceTrack {
       const farDist = Math.max(0, q.dist - corridor - profile.blendDist);
       h = base + s * profile.shoulderDrop
         + profile.relief(x, z) * Math.min(1.0, farDist / profile.reliefRamp)
-        + profile.wall(farDist);
+        + profile.wall(farDist, x, z);
     }
 
     // Never cover a lower stretch of road that passes nearby
@@ -1017,14 +757,20 @@ class RaceTrack {
   }
 
   buildTerrainMesh(profile, material) {
-    // 10 m grid: fine enough that triangles can't bridge from road level up into a hillside over the asphalt
-    const terrainGeo = new THREE.PlaneGeometry(1600, 1600, 160, 160);
+    const gridSegs = (this.quality === 'mobile' || this.quality === 'medium') ? 120 : 200;
+    const terrainGeo = new THREE.PlaneGeometry(1680, 1680, gridSegs, gridSegs);
     terrainGeo.rotateX(-Math.PI * 0.5);
 
+    const halfWidth = this.roadWidth * 0.5;
     const posAttr = terrainGeo.attributes.position;
+    const roadDists = new Float32Array(posAttr.count);
     for (let i = 0; i < posAttr.count; i++) {
-      posAttr.setY(i, this.terrainHeightAt(posAttr.getX(i), posAttr.getZ(i), profile));
+      const vx = posAttr.getX(i);
+      const vz = posAttr.getZ(i);
+      posAttr.setY(i, this.terrainHeightAt(vx, vz, profile));
+      roadDists[i] = Math.max(0, this.queryRoad(vx, vz, 3).dist - halfWidth);
     }
+    terrainGeo.setAttribute('aRoadDist', new THREE.BufferAttribute(roadDists, 1));
     terrainGeo.computeVertexNormals();
 
     const terrain = new THREE.Mesh(terrainGeo, material);
@@ -1049,6 +795,127 @@ class RaceTrack {
       this.group.add(pier);
     }
     return terrain;
+  }
+
+  /**
+   * Continuous worn gravel/dirt roadside shoulder ribbon on both sides of the circuit,
+   * bridging seamlessly from under the outer kerb edge down onto the natural terrain.
+   */
+  buildRoadShoulderMesh(profile) {
+    if (!this.materials.shoulder) return;
+    const segs = this.segments;
+    const roadHalfWidth = this.roadWidth * 0.5;
+    const offsets = [1.05, 2.2, 4.1, 6.8]; // metres past asphalt edge
+    const cols = offsets.length;
+    const vScale = Math.round(this.trackLength / 4.0);
+
+    for (let side = -1; side <= 1; side += 2) {
+      const geo = new THREE.BufferGeometry();
+      const verts = [];
+      const uvs = [];
+      const indices = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const { pt, bankedRight, bankedUp } = this.bankFrameAt(u);
+
+        for (let c = 0; c < cols; c++) {
+          const tAcross = c / (cols - 1);
+          const lat = side * (roadHalfWidth + offsets[c]);
+          const p = pt.clone().addScaledVector(bankedRight, lat);
+
+          // Inner lip hugs under the kerb; outer edge settles onto the terrain surface
+          const roadDeckY = p.y + bankedUp.y * (0.09 - 0.14 * tAcross);
+          const terrY = profile ? (this.terrainHeightAt(p.x, p.z, profile) + 0.04) : (roadDeckY - 0.45);
+          // Don't drape a shoulder up over an elevated bridge pier gap
+          const drop = roadDeckY - terrY;
+          if (drop > 3.2) {
+            p.y = roadDeckY - tAcross * 0.55;
+          } else {
+            const blend = tAcross * tAcross * (3.0 - 2.0 * tAcross);
+            p.y = roadDeckY * (1.0 - blend) + (terrY - 0.06 * tAcross) * blend;
+          }
+
+          verts.push(p.x, p.y, p.z);
+          uvs.push(tAcross, u * vScale);
+        }
+
+        if (i < segs) {
+          const r1 = i * cols;
+          const r2 = (i + 1) * cols;
+          for (let c = 0; c < cols - 1; c++) {
+            if (side > 0) {
+              indices.push(r1 + c, r1 + c + 1, r2 + c);
+              indices.push(r1 + c + 1, r2 + c + 1, r2 + c);
+            } else {
+              indices.push(r1 + c, r2 + c, r1 + c + 1);
+              indices.push(r1 + c + 1, r2 + c, r2 + c + 1);
+            }
+          }
+        }
+      }
+
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+
+      const mesh = new THREE.Mesh(geo, this.materials.shoulder);
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+  }
+
+  /**
+   * Concrete expressway viaduct deck apron & box-girder spine under Neo Tokyo's elevated roadway.
+   */
+  buildCityViaductDeck() {
+    const segs = this.segments;
+    const hw = this.roadWidth * 0.5;
+    // Cross-section profile around underside of viaduct deck: [lateralOffset, upOffset, uCoord]
+    const profilePts = [
+      [-(hw + 2.1),  0.32, 0.0],
+      [-(hw + 2.1), -0.22, 0.14],
+      [-(hw - 1.4), -0.88, 0.36],
+      [ (hw - 1.4), -0.88, 0.64],
+      [ (hw + 2.1), -0.22, 0.86],
+      [ (hw + 2.1),  0.32, 1.0]
+    ];
+    const cols = profilePts.length;
+    const vRepeats = Math.round(this.trackLength / 8.0);
+    const verts = [];
+    const uvs = [];
+    const indices = [];
+
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const { pt, bankedRight, bankedUp } = this.bankFrameAt(u);
+      for (let c = 0; c < cols; c++) {
+        const [lat, upOff, uTex] = profilePts[c];
+        const v = pt.clone().addScaledVector(bankedRight, lat).addScaledVector(bankedUp, upOff);
+        verts.push(v.x, v.y, v.z);
+        uvs.push(uTex * 3.0, u * vRepeats);
+      }
+      if (i < segs) {
+        const r1 = i * cols;
+        const r2 = (i + 1) * cols;
+        for (let c = 0; c < cols - 1; c++) {
+          indices.push(r1 + c, r2 + c, r1 + c + 1);
+          indices.push(r1 + c + 1, r2 + c, r2 + c + 1);
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const deck = new THREE.Mesh(geo, this.materials.concrete);
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    this.group.add(deck);
   }
 
   // Pick a random roadside spot that keeps an object of the given radius off every part of the track
@@ -1094,36 +961,51 @@ class RaceTrack {
   buildRoadMesh() {
     const roadHalfWidth = this.roadWidth * 0.5;
     const segs = this.segments;
+    const strips = 6; // 7 vertices across width for smooth banking, crown & racing-line wear
+    const cols = strips + 1;
     const geometry = new THREE.BufferGeometry();
+
+    this.roadTelemetry = TrackScenery.computeRoadTelemetryProfile(this, segs);
+    const { lineCenter, brakeWear } = this.roadTelemetry;
 
     const vertices = [];
     const uvs = [];
+    const roadInfo = [];
     const indices = [];
 
     for (let i = 0; i <= segs; i++) {
       const u = i / segs;
       const { pt, bankedRight, bankedUp } = this.bankFrameAt(u);
+      const lc = lineCenter[i];
+      const bw = brakeWear[i];
 
-      const pLeft = pt.clone().add(bankedRight.clone().multiplyScalar(-roadHalfWidth)).add(bankedUp.clone().multiplyScalar(0.14));
-      const pRight = pt.clone().add(bankedRight.clone().multiplyScalar(roadHalfWidth)).add(bankedUp.clone().multiplyScalar(0.14));
+      for (let c = 0; c < cols; c++) {
+        const across01 = c / strips;
+        const acrossCentered = across01 - 0.5; // -0.5 (left) .. +0.5 (right)
+        // Subtle 2 cm road drainage crown (imperceptible to tyre contact, natural for specular & rain)
+        const crown = Math.cos(acrossCentered * Math.PI) * 0.02;
+        const v = pt.clone()
+          .addScaledVector(bankedRight, acrossCentered * this.roadWidth)
+          .addScaledVector(bankedUp, 0.14 + crown);
 
-      vertices.push(pLeft.x, pLeft.y, pLeft.z);
-      vertices.push(pRight.x, pRight.y, pRight.z);
-
-      const vCoord = u * 90;
-      uvs.push(0, vCoord);
-      uvs.push(1, vCoord);
+        vertices.push(v.x, v.y, v.z);
+        uvs.push(across01, u * 90);
+        roadInfo.push(acrossCentered, lc, bw, u);
+      }
 
       if (i < segs) {
-        const row1 = i * 2;
-        const row2 = (i + 1) * 2;
-        indices.push(row1, row1 + 1, row2);
-        indices.push(row1 + 1, row2 + 1, row2);
+        const row1 = i * cols;
+        const row2 = (i + 1) * cols;
+        for (let c = 0; c < strips; c++) {
+          indices.push(row1 + c, row1 + c + 1, row2 + c);
+          indices.push(row1 + c + 1, row2 + c + 1, row2 + c);
+        }
       }
     }
 
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('aRoadInfo', new THREE.Float32BufferAttribute(roadInfo, 4));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
 
@@ -1143,76 +1025,90 @@ class RaceTrack {
   buildCurbsAndBarriers() {
     const segs = this.segments;
     const roadHalfWidth = this.roadWidth * 0.5;
+    const blockCycles = Math.max(80, Math.round(this.trackLength / 3.2));
+    // 3D bevelled kerb cross-section: [outwardMetres, upMetres, uTex]
+    const kerbProfile = [
+      [-0.02, 0.14,  0.0],   // inner lip tucked cleanly at asphalt edge
+      [ 0.52, 0.215, 0.42],  // angled rumble face
+      [ 1.24, 0.22,  0.86],  // flat kerb top
+      [ 1.44, 0.04,  1.0]    // outer drop into shoulder
+    ];
+    const kCols = kerbProfile.length;
 
     for (let side = -1; side <= 1; side += 2) {
       const curbGeo = new THREE.BufferGeometry();
-      const railGeo = new THREE.BufferGeometry();
-      const curbVerts = [], curbUvs = [], curbIdx = [];
-      const railVerts = [], railUvs = [], railIdx = [];
+      const curbVerts = [], curbUvs = [], curbWear = [], curbIdx = [];
 
       for (let i = 0; i <= segs; i++) {
         const u = i / segs;
-        // Follow the road's banking so curbs and rails stay attached to the asphalt edge
         const { pt, bankedRight: right, bankedUp } = this.bankFrameAt(u);
-        const up = new THREE.Vector3(0, 1, 0);
 
-        const offsetDist = side * roadHalfWidth;
-        const curbWidth = 1.3 * side;
-        const curbEdge1 = pt.clone().add(right.clone().multiplyScalar(offsetDist)).add(bankedUp.clone().multiplyScalar(0.15));
-        const curbEdge2 = pt.clone().add(right.clone().multiplyScalar(offsetDist + curbWidth)).add(bankedUp.clone().multiplyScalar(0.25));
+        // Corner apex & exit kerbs take heavy tyre scuffing
+        const curv = this.roadTelemetry ? this.roadTelemetry.smoothCurv[i % segs] : this.calculateCurvature(u);
+        const isInsideApex = (side * (-curv)) > 0.004;
+        const apexStrength = Math.min(1.0, Math.abs(curv) * (isInsideApex ? 42.0 : 22.0));
+        const wearVal = 0.15 + 0.85 * apexStrength;
 
-        curbVerts.push(curbEdge1.x, curbEdge1.y, curbEdge1.z);
-        curbVerts.push(curbEdge2.x, curbEdge2.y, curbEdge2.z);
-        curbUvs.push(0, u * 120);
-        curbUvs.push(1, u * 120);
-
-        const railDist = offsetDist + (side * 1.8);
-        const railBase = pt.clone().add(right.clone().multiplyScalar(railDist)).add(up.clone().multiplyScalar(0.4));
-        const railTop = railBase.clone().add(up.clone().multiplyScalar(0.7));
-
-        railVerts.push(railBase.x, railBase.y, railBase.z);
-        railVerts.push(railTop.x, railTop.y, railTop.z);
-        railUvs.push(0, u * 50);
-        railUvs.push(1, u * 50);
-
-        if (i < segs) {
-          const r1 = i * 2;
-          const r2 = (i + 1) * 2;
-          curbIdx.push(r1, r1 + 1, r2);
-          curbIdx.push(r1 + 1, r2 + 1, r2);
-          railIdx.push(r1, r1 + 1, r2);
-          railIdx.push(r1 + 1, r2 + 1, r2);
+        for (let c = 0; c < kCols; c++) {
+          const [outM, upM, uTex] = kerbProfile[c];
+          const kv = pt.clone()
+            .addScaledVector(right, side * (roadHalfWidth + outM))
+            .addScaledVector(bankedUp, upM);
+          curbVerts.push(kv.x, kv.y, kv.z);
+          curbUvs.push(uTex, u * blockCycles);
+          curbWear.push(wearVal);
         }
 
-        if (i % 6 === 0) {
-          const postGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.1, 8);
-          const post = new THREE.Mesh(postGeo, this.materials.guardrail);
-          post.position.copy(railBase).add(new THREE.Vector3(0, 0.2, 0));
-          post.castShadow = true;
-          this.group.add(post);
+        if (i < segs) {
+          const kr1 = i * kCols;
+          const kr2 = (i + 1) * kCols;
+          for (let c = 0; c < kCols - 1; c++) {
+            if (side > 0) {
+              curbIdx.push(kr1 + c, kr1 + c + 1, kr2 + c);
+              curbIdx.push(kr1 + c + 1, kr2 + c + 1, kr2 + c);
+            } else {
+              curbIdx.push(kr1 + c, kr2 + c, kr1 + c + 1);
+              curbIdx.push(kr1 + c + 1, kr2 + c, kr2 + c + 1);
+            }
+          }
         }
       }
 
       curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbVerts, 3));
       curbGeo.setAttribute('uv', new THREE.Float32BufferAttribute(curbUvs, 2));
+      curbGeo.setAttribute('aKerbWear', new THREE.Float32BufferAttribute(curbWear, 1));
       curbGeo.setIndex(curbIdx);
       curbGeo.computeVertexNormals();
       const curbMesh = new THREE.Mesh(curbGeo, this.materials.curb);
+      curbMesh.receiveShadow = true;
       this.group.add(curbMesh);
-
-      railGeo.setAttribute('position', new THREE.Float32BufferAttribute(railVerts, 3));
-      railGeo.setAttribute('uv', new THREE.Float32BufferAttribute(railUvs, 2));
-      railGeo.setIndex(railIdx);
-      railGeo.computeVertexNormals();
-      const railMesh = new THREE.Mesh(railGeo, this.materials.guardrail);
-      railMesh.castShadow = true;
-      this.group.add(railMesh);
     }
+
+    // Build 3D corrugated W-beam Armco / concrete New Jersey barriers, FIA catch fences & corner signage
+    TrackScenery.buildUpgradedBarriersFencesAndSigns(this);
   }
 
   buildGenericStreetlights(count, lampColor = 0xddeeff, spotIntensity = 2.5) {
+    const poleGeo = new THREE.CylinderGeometry(0.18, 0.28, 14.0, 8);
+    const armGeo = new THREE.BoxGeometry(4.0, 0.25, 0.25);
+    const lampGeo = new THREE.BoxGeometry(1.8, 0.2, 0.8);
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: lampColor,
+      emissiveIntensity: 4.0
+    });
+
+    const poleMats = [];
+    const armMats = [];
+    const lampMats = [];
+    const idQuat = new THREE.Quaternion();
+    const oneScale = new THREE.Vector3(1, 1, 1);
+
     for (let i = 0; i < count; i++) {
       const u = i / count;
+      if (this.trackId === 'alpine' && this._tunnelSpan && u >= this._tunnelSpan[0] && u <= this._tunnelSpan[1]) {
+        continue;
+      }
       const pt = this.curve.getPointAt(u);
       const tangent = this.curve.getTangentAt(u).normalize();
       const up = new THREE.Vector3(0, 1, 0);
@@ -1230,35 +1126,37 @@ class RaceTrack {
       const polePos = pt.clone().add(right.clone().multiplyScalar(side * poleOffset));
 
       // 14 m pole sunk 2 m so its foot meets the ground beside banked corners
-      const poleGeo = new THREE.CylinderGeometry(0.18, 0.28, 14.0, 8);
-      const poleMesh = new THREE.Mesh(poleGeo, this.materials.guardrail);
-      poleMesh.position.copy(polePos).add(up.clone().multiplyScalar(5.0));
-      poleMesh.castShadow = true;
+      const pCenter = polePos.clone().add(up.clone().multiplyScalar(5.0));
+      poleMats.push(new THREE.Matrix4().compose(pCenter, idQuat, oneScale));
 
-      const armGeo = new THREE.BoxGeometry(4.0, 0.25, 0.25);
-      const armMesh = new THREE.Mesh(armGeo, this.materials.guardrail);
-      armMesh.position.copy(poleMesh.position).add(up.clone().multiplyScalar(6.8)).add(right.clone().multiplyScalar(-side * 1.5));
-      armMesh.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), right.clone().multiplyScalar(-side));
+      const armPos = pCenter.clone().add(up.clone().multiplyScalar(6.8)).add(right.clone().multiplyScalar(-side * 1.5));
+      const armQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), right.clone().multiplyScalar(-side));
+      armMats.push(new THREE.Matrix4().compose(armPos, armQuat, oneScale));
 
-      const lampGeo = new THREE.BoxGeometry(1.8, 0.2, 0.8);
-      const lampMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        emissive: lampColor,
-        emissiveIntensity: 4.0
-      });
-      const lamp = new THREE.Mesh(lampGeo, lampMat);
-      lamp.position.copy(armMesh.position).sub(up.clone().multiplyScalar(0.2));
-      lamp.quaternion.copy(armMesh.quaternion);
-
-      this.group.add(poleMesh, armMesh, lamp);
-      this.streetlightLamps.push(lamp);
+      const lampPos = armPos.clone().sub(up.clone().multiplyScalar(0.2));
+      lampMats.push(new THREE.Matrix4().compose(lampPos, armQuat, oneScale));
 
       const spot = new THREE.SpotLight(lampColor, spotIntensity * STREETLIGHT_CANDELA, 50, Math.PI * 0.28, 0.4, 2);
-      spot.position.copy(lamp.position);
+      spot.position.copy(lampPos);
       spot.target.position.copy(pt);
       this.group.add(spot.target);
       this.group.add(spot);
       this.streetlightSpots.push(spot);
+    }
+
+    if (poleMats.length > 0) {
+      const poleInst = new THREE.InstancedMesh(poleGeo, this.materials.guardrail, poleMats.length);
+      const armInst  = new THREE.InstancedMesh(armGeo, this.materials.guardrail, armMats.length);
+      const lampInst = new THREE.InstancedMesh(lampGeo, lampMat, lampMats.length);
+      poleMats.forEach((m, idx) => poleInst.setMatrixAt(idx, m));
+      armMats.forEach((m, idx) => armInst.setMatrixAt(idx, m));
+      lampMats.forEach((m, idx) => lampInst.setMatrixAt(idx, m));
+      poleInst.castShadow = this.quality !== 'mobile';
+      poleInst.instanceMatrix.needsUpdate = true;
+      armInst.instanceMatrix.needsUpdate = true;
+      lampInst.instanceMatrix.needsUpdate = true;
+      this.group.add(poleInst, armInst, lampInst);
+      this.streetlightLamps.push(lampInst);
     }
   }
 
@@ -1302,8 +1200,16 @@ class RaceTrack {
     let bestDistSq = Infinity;
     let bestIdx = 0;
 
+    // Weight vertical distance 3x so cars at the edge of an overpass never snap to a lower road deck
+    const metricSq = (p) => {
+      const dx = carPos.x - p.x;
+      const dy = carPos.y - p.y;
+      const dz = carPos.z - p.z;
+      return dx * dx + dz * dz + dy * dy * 9.0;
+    };
+
     for (let i = 0; i < this.waypoints.length; i += 3) {
-      const dSq = carPos.distanceToSquared(this.waypoints[i].position);
+      const dSq = metricSq(this.waypoints[i].position);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestIdx = i;
@@ -1315,7 +1221,7 @@ class RaceTrack {
     const coarseIdx = bestIdx;
     for (let k = -4; k <= 4; k++) {
       const i = (coarseIdx + k + n) % n;
-      const dSq = carPos.distanceToSquared(this.waypoints[i].position);
+      const dSq = metricSq(this.waypoints[i].position);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestIdx = i;

@@ -5,11 +5,11 @@
  * on the next launch after it is published (no manual version bumps needed).
  */
 
-// v3: detailed car models (Draco-compressed); v2 moved to three.js r187 (old caches are deleted on activate)
-const CACHE_NAME = 'apex-racer-v4';
+// v10: Horizontal OBB rival collision & road-surface floor clamping + Stage 3 scenery
+const CACHE_NAME = 'apex-racer-v10';
 
-// Precached for offline play. HDR skies (1-5 MB each) and car models (0.3-1.6 MB each) are not
-// precached: each is cached the first time it is used, so a phone only stores what it has loaded.
+// Precached for offline play. HDR skies (1-5 MB each), car models (0.3-1.6 MB each), and Stage 3
+// track textures/scenery GLBs are cached on first use so phones only store the _lo tier they load.
 const APP_FILES = [
   './',
   'index.html',
@@ -44,6 +44,7 @@ const APP_FILES = [
   'js/controls.js',
   'js/physics.js',
   'js/car.js',
+  'js/scenery.js',
   'js/track.js',
   'js/ai.js',
   'js/environment.js',
@@ -68,7 +69,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Stale-while-revalidate for the game's own files
+// Stale-while-revalidate for the game's own files (bypassing browser heuristic HTTP cache on revalidate)
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
@@ -76,7 +77,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(CACHE_NAME).then(cache =>
       cache.match(request, { ignoreSearch: true }).then(cached => {
-        const network = fetch(request)
+        const network = fetch(request, { cache: 'no-cache' })
           .then(response => {
             if (response && response.ok) cache.put(request, response.clone());
             return response;

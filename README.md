@@ -80,11 +80,11 @@ Hold the phone sideways like a steering wheel. Choose a mode in **SETUP → Phon
 Antigravity Apex features 3 completely distinct procedural circuits with custom road geometry, elevation changes, and themed scenic landmarks:
 
 1. **🏔️ Alpine Apex GP (2.5 KM)**
-   * Grand Prix circuit featuring high-speed straights, sweeping banked curves, 36m mountain elevation climb, pine forest valleys, and an illuminated mountain tunnel.
+   * Grand Prix circuit featuring high-speed straights, sweeping banked curves, 36m mountain elevation climb, instanced 3D pine forests, grass/rock/snow slope-blended terrain, an illuminated mountain tunnel, and distant snow-capped Alpine peaks.
 2. **🏜️ Akina Canyon Touge (2.8 KM)**
-   * Technical mountain drift pass carving through sheer red sandstone cliffs, rapid downhill S-curves, and cliffside hairpins.
+   * Technical mountain drift pass carving through stratified red sandstone cliffs, scanned boulders and canyon outcrops, scrub bushes and dry grass, rapid downhill S-curves, and distant flat-topped desert mesas.
 3. **🌃 Neo Tokyo Expressway (3.2 KM)**
-   * High-speed urban coastal highway featuring a 700m flat-out straight, massive dual-pylon suspension bridge, water canal viaducts, and 90+ glowing neon skyscrapers.
+   * High-speed urban coastal highway featuring a 700m flat-out straight, detailed X-braced dual-pylon suspension bridge with vertical hangers and necklace lights over rippling Tokyo Bay water, concrete box-girder viaducts, varied architectural skyscraper towers with lit night windows and rooftop details (LED parapet crowns, helipads, HVAC, spires), and a 360° distant skyline with Mt. Fuji on the horizon.
 
 ---
 
@@ -145,14 +145,20 @@ and as the light source: it lights every surface and is what the car paint, glas
 The shadow-casting sun is aimed and coloured from the sun's position in the same image, and the fog
 fades into the sky's horizon colour.
 
-| Quality | Default on | Resolution | Shadows | Bloom / anti-aliasing / speed blur | HDR sky |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Ultra** | Desktop | up to 2x | 4096 | Yes | 2k |
-| **High** | | up to 1.5x | 2048 | Yes | 2k |
-| **Medium** | | 1x | 1024 | No | 1k |
-| **Mobile** | Phones | up to 1.25x | Off | No | 1k |
+| Quality | Default on | Resolution | Shadows | Bloom / anti-aliasing / speed blur | HDR sky | Track textures & foliage LOD |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Ultra** | Desktop | up to 2x | 4096 | Yes | 2k | Full PBR (`1024–1536px`) + high-detail near / low-poly far foliage, `2800m` view |
+| **High** | | up to 1.5x | 2048 | Yes | 2k | Full PBR + high-detail near / low-poly far foliage, `2650m` view |
+| **Medium** | | 1x | 1024 | No | 1k | Compact `_lo` (`512px`) PBR + reduced foliage density, `2150m` view |
+| **Mobile** | Phones | up to 1.25x | Off | No | 1k | Compact `_lo` (`512px`) PBR + lightweight `_lo` instanced foliage, `1600m` view |
 
 Change it in **SETUP → Graphics Fidelity**.
+
+### 🌲 Track Surfaces, Scenery & Distant Views
+* **PBR Road Surface**: Real Poly Haven asphalt micro-grain and normal bump detail, a slightly glossy polished racing line, chipped/worn lane paint and 3D bevelled kerbs, corner-entry braking tyre marks, and mirror-like standing water puddles and wet reflections in **Rainy Night**.
+* **Blended Terrain & Shoulders**: Worn gravel/dirt road shoulders transitioning into slope- and height-blended grass, dirt, rock, sand, alpine snow, and stratified sandstone cliffs.
+* **Instanced Foliage & Trackside Furniture**: GPU-instanced 3D pine trees, bushes, grass clumps, and scanned boulders with automatic near/far LOD partitioning, plus corrugated W-beam Armco barriers, concrete New Jersey parapets, curved-top FIA catch fences, 150m/100m/50m braking markers, and chevron turn signs.
+* **360° Horizons & Aerial Haze**: Mountain ranges, desert mesas, and distant Tokyo skyline + Mt. Fuji backdrops that dissolve smoothly into each HDR sky's horizon haze colour.
 
 ### 🚗 Cars
 Pick your car in **SETUP → Car**; any paint colour applies to it. Rivals alternate the two detailed
@@ -178,10 +184,16 @@ Racing_game/
 ├── sw.js                 # Service worker: offline play & automatic updates for the installed app
 ├── launch.bat            # One-click Windows batch launcher
 ├── README.md             # Project documentation & GitHub guide
-├── CREDITS.md            # Licences and attributions (three.js, HDR skies, car models)
+├── CREDITS.md            # Licences and attributions (three.js, HDR skies, track textures/plants, cars)
 ├── assets/hdri/          # HDR skies (Poly Haven, CC0) at 1k (phones) and 2k (desktop)
 ├── assets/cars/          # Car models (GLB, Draco + WebP): desktop and _lo phone versions
-├── tools/process_car.py  # Blender script that builds assets/cars from the source models
+├── assets/textures/      # Track PBR texture sets (WebP): desktop (1024-1536px) and _lo phone (512px)
+├── assets/scenery/       # Instanced foliage & rock models (Draco GLB): desktop and _lo phone versions
+├── tools/
+│   ├── process_car.py         # Blender script that builds assets/cars from the source models
+│   ├── fetch_stage3_assets.py # Downloads CC0 Poly Haven source textures & models into references/stage3/
+│   ├── process_stage3.py      # Blender script that builds assets/textures and assets/scenery
+│   └── check_asset_budget.py  # Verifies Stage 3 asset download budget (desktop + phone _lo tiers)
 ├── css/
 │   └── style.css         # Glassmorphism UI, speedometer, mini-map & responsive/phone layout
 ├── icons/                # App icon (icon.svg source + 192/512/maskable PNGs)
@@ -193,6 +205,7 @@ Racing_game/
     ├── controls.js       # Keyboard, Gamepad (Xbox/PS), Touch & phone Tilt input manager
     ├── physics.js        # Vehicle physics engine, suspension roll, Pacejka drift friction
     ├── car.js            # Car models: glTF loading, paint, wheels, lights; procedural concept car
+    ├── scenery.js        # Stage 3 PBR road/terrain shaders, LOD asset cache, instanced plants, city & horizons
     ├── track.js          # Procedural 3D circuits (Alpine, Canyon, Tokyo Expressway)
     ├── ai.js             # Autonomous AI rival racers with pack overtaking
     ├── environment.js    # HDR sky lighting & reflections, sun from the sky image, fog, weather
