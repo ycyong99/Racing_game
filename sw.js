@@ -6,7 +6,7 @@
  */
 
 // v3: detailed car models (Draco-compressed); v2 moved to three.js r187 (old caches are deleted on activate)
-const CACHE_NAME = 'apex-racer-v3';
+const CACHE_NAME = 'apex-racer-v4';
 
 // Precached for offline play. HDR skies (1-5 MB each) and car models (0.3-1.6 MB each) are not
 // precached: each is cached the first time it is used, so a phone only stores what it has loaded.

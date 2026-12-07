@@ -94,6 +94,7 @@ class VehiclePhysics {
     this.isBraking = false;
     this.pitchAngle = 0;
     this.rollAngle = 0;
+    this.groundNormal = null; // picked up from the road on the next step
     this.brakeDiscHeat = 0;
     if (!keepRaceProgress) {
       this.driftScore = 0;
@@ -353,6 +354,10 @@ class VehiclePhysics {
     // Smoothly adhere to track surface elevation
     const targetY = trackInfo.elevation + 0.38;
     this.position.y += (targetY - this.position.y) * dt * 18;
+
+    // Road surface normal, smoothed; the car body is drawn tilted to it (see CarModel.update)
+    if (!this.groundNormal) this.groundNormal = trackInfo.normal.clone();
+    this.groundNormal.lerp(trackInfo.normal, Math.min(1, dt * 10)).normalize();
 
     // Track barrier / guardrail collision detection
     const distFromCenter = trackInfo.distFromCenter;

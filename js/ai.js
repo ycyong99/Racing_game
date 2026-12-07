@@ -103,13 +103,8 @@ class AIRacer {
 
     if (!this.track || !this.track.curve) return;
 
-    const pt = this.track.curve.getPointAt(this.progressU);
-    const tangent = this.track.curve.getTangentAt(this.progressU).normalize();
-    const up = new THREE.Vector3(0, 1, 0);
-    const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
-
-    this.position.copy(pt).add(right.multiplyScalar(this.laneOffset)).add(new THREE.Vector3(0, 0.52, 0));
-    alignAlong(this.quaternion, tangent, true);
+    // On the (banked, sloped) road surface, like the player's car
+    this.track.surfacePose(this.progressU, this.laneOffset, window.CAR_RIDE_OFFSET, this.position, this.quaternion);
 
     // Sync visual model immediately on the starting grid
     if (this.car && this.car.group) {
@@ -230,17 +225,13 @@ class AIRacer {
     this.totalDistance = (this.lap - 1) * this.track.trackLength + this.progressU * this.track.trackLength;
 
     // 6. Update World Position & Orientation along track spline
-    const targetPt = this.track.curve.getPointAt(this.progressU);
-    const tangent = this.track.curve.getTangentAt(this.progressU).normalize();
-    const up = new THREE.Vector3(0, 1, 0);
-    const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+    //    Sit on the road surface itself: the old code put every car at the centre line's height, so
+    //    on banked corners cars on the low side sank into the road and those on the high side floated.
+    const targetQuat = this._targetQuat || (this._targetQuat = new THREE.Quaternion());
+    this.track.surfacePose(this.progressU, this.laneOffset, window.CAR_RIDE_OFFSET, this.position, targetQuat);
 
-    const targetPos = targetPt.clone().add(right.clone().multiplyScalar(this.laneOffset)).add(new THREE.Vector3(0, 0.52, 0));
-    this.position.copy(targetPos);
-
-    // Look smoothly along tangent
-    const targetQuat = alignAlong(new THREE.Quaternion(), tangent, true);
-    this.quaternion.slerp(targetQuat, dt * 8);
+    // Turn smoothly to follow the road
+    this.quaternion.slerp(targetQuat, Math.min(1, dt * 8));
 
     // 7. Visual updates
     this.wheelSpinAngle += (this.speedMs / 0.34) * dt;

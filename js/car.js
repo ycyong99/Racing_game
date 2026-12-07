@@ -15,14 +15,19 @@ const CAR_MODELS = {
     file: 'porsche911',
     label: 'GT Coupe',
     taillight: { base: 1.0, brake: 4.0 },
-    mounts: { cockpit: [0.36, 1.04, -0.05], hood: [0.0, 1.08, 0.55], bumper: [0.0, 0.36, 2.3] }
+    mounts: { cockpit: [0.36, 1.04, -0.05], hood: [0.0, 1.08, 0.55], bumper: [0.0, 0.36, 2.3] },
+    // Cabin interior for the cockpit view (the source model has none): windscreen base, dashboard
+    // rear edge, half the cabin width, floor height (car space, metres)
+    cabin: { screenY: 0.86, screenZ: 0.78, dashY: 0.80, dashZ: 0.45, halfWidth: 0.66, floorY: 0.22 }
   },
   bmw_e30: {
     file: 'bmw_e30',
     label: 'Touring Classic',
     // The source lights were white behind a red see-through lens; plain glass loses the red, so tint the glow
     taillight: { color: 0xff1a10, base: 0.8, brake: 4.0 },
-    mounts: { cockpit: [0.36, 1.12, -0.28], hood: [0.0, 1.16, 0.6], bumper: [0.0, 0.4, 2.28] }
+    mounts: { cockpit: [0.36, 1.18, -0.28], hood: [0.0, 1.16, 0.6], bumper: [0.0, 0.4, 2.28] },
+    // The model's own (blacked-out) dashboard peaks at about 0.97 m; the fitted one sits over it
+    cabin: { screenY: 0.89, screenZ: 0.81, dashY: 0.97, dashZ: 0.30, halfWidth: 0.62, floorY: 0.25 }
   }
 };
 const CAR_CONCEPT = 'concept'; // the procedural car
@@ -33,6 +38,8 @@ class CarModel {
   static instances = new Set();
   static cache = new Map();
   static loader = null;
+  static worldUp = new THREE.Vector3(0, 1, 0);
+  static tilt = new THREE.Quaternion();
 
   static loadSource(id, lod) {
     const key = `${id}_${lod}`;
@@ -176,15 +183,206 @@ class CarModel {
       this.modelParts.push(pivot);
       this.wheels.push({ assembly: pivot, spinGroup: spin, isFront: key[0] === 'F', isLeft: key[1] === 'L' });
     });
+
+    if (this.isPlayer && cfg.cabin) this.buildModelCabin(cfg);
+  }
+
+  // Dashboard, instrument binnacle with live gauges, steering wheel, console and door tops, shown
+  // only in the cockpit view. Sized from the model's driver's eye and windscreen base.
+  buildModelCabin(cfg) {
+    const c = cfg.cabin;
+    const [ex, ey, ez] = cfg.mounts.cockpit;
+    const kit = new THREE.Group();
+    kit.visible = false;
+    const mats = {
+      dash: new THREE.MeshStandardMaterial({ color: 0x1c1c1f, roughness: 0.85 }),
+      trim: new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: 0.55, metalness: 0.2 }),
+      metal: new THREE.MeshStandardMaterial({ color: 0x9a9da3, roughness: 0.3, metalness: 1.0 }),
+      grip: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.95 }),
+      stripe: new THREE.MeshStandardMaterial({ color: 0xffb000, roughness: 0.6, emissive: 0x332200 })
+    };
+
+    // Dashboard: side profile (z, y) extruded across the cabin
+    const profile = [
+      [c.screenZ + 0.06, c.screenY - 0.03],   // tucked under the windscreen
+      [c.dashZ + 0.12, c.dashY + 0.01],      // gently crowned top
+      [c.dashZ, c.dashY - 0.02],             // rounded rear lip
+      [c.dashZ + 0.03, c.dashY - 0.2],       // fascia
+      [c.dashZ + 0.18, c.floorY + 0.3],      // knee room
+      [c.screenZ + 0.06, c.floorY + 0.3]
+    ];
+    // Shape x = -z so that rotating the extrusion +90 deg about Y lays it along the car's X axis
+    const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
+    const dashGeo = new THREE.ExtrudeGeometry(shape, { depth: c.halfWidth * 2, bevelEnabled: false });
+    dashGeo.rotateY(Math.PI / 2);
+    dashGeo.translate(-c.halfWidth, 0, 0);
+    kit.add(new THREE.Mesh(dashGeo, mats.dash));
+
+    // Brushed-metal trim strip along the fascia
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(c.halfWidth * 2 - 0.1, 0.018, 0.01), mats.metal);
+    strip.position.set(0, c.dashY - 0.09, c.dashZ + 0.01);
+    kit.add(strip);
+
+    // Instrument binnacle on top of the dashboard, seen over the steering wheel rim
+    const gaugeY = c.dashY + 0.07, gaugeZ = c.dashZ + 0.08;
+    const cowl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.16, 0.13, 24, 1, true, Math.PI * 0.62, Math.PI * 0.76), mats.trim.clone());
+    cowl.material.side = THREE.DoubleSide;
+    cowl.rotation.x = Math.PI / 2; // axis along the car, arc on top
+    cowl.scale.set(1, 1, 0.95);
+    cowl.position.set(ex, gaugeY - 0.065, gaugeZ - 0.03);
+    kit.add(cowl);
+    // Pod body behind the dial face, filling down into the dashboard
+    const cowlBase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.17, 0.18), mats.trim);
+    cowlBase.position.set(ex, gaugeY - 0.04, gaugeZ + 0.11);
+    kit.add(cowlBase);
+
+    this.gaugeCanvas = document.createElement('canvas');
+    this.gaugeCanvas.width = 512;
+    this.gaugeCanvas.height = 256;
+    this.gaugeTexture = new THREE.CanvasTexture(this.gaugeCanvas);
+    this.gaugeTexture.colorSpace = THREE.SRGBColorSpace;
+    this.gaugeTexture.anisotropy = 4;
+    const gaugeMat = new THREE.MeshStandardMaterial({
+      color: 0x000000, map: this.gaugeTexture, transparent: true, alphaTest: 0.05, // round dials, no backing plate
+      emissive: 0xffffff, emissiveMap: this.gaugeTexture, emissiveIntensity: 1.1, roughness: 0.4
+    });
+    const gauges = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.135), gaugeMat);
+    gauges.position.set(ex, gaugeY, gaugeZ);
+    gauges.rotation.set(-0.2, Math.PI, 0, 'YXZ'); // face the driver, leaning back
+    kit.add(gauges);
+    mats.gauges = gaugeMat;
+
+    // Steering wheel on its column; the inner group turns with the steering
+    const wheel = new THREE.Group();
+    wheel.position.set(ex, ey - 0.37, ez + 0.43);
+    wheel.rotation.x = 0.42; // face tilted up toward the driver
+    const turn = new THREE.Group();
+    turn.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.02, 10, 40), mats.grip));
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.03, 0.042), mats.stripe);
+    top.position.y = 0.17;
+    turn.add(top);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.05, 20), mats.trim);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.z = 0.03;
+    turn.add(hub);
+    [[0.11, 0.0, 0.0], [-0.11, 0.0, 0.0], [0.0, -0.1, Math.PI / 2]].forEach(([x, y, rz]) => {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.032, 0.014), mats.metal);
+      spoke.position.set(x, y, 0.02);
+      spoke.rotation.z = rz;
+      turn.add(spoke);
+    });
+    wheel.add(turn);
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.34, 12), mats.trim);
+    column.rotation.x = Math.PI / 2;
+    column.position.z = 0.2;
+    wheel.add(column);
+    kit.add(wheel);
+    this.cabinWheel = turn;
+
+    // Centre console with a gear lever
+    const consoleTop = c.dashY - 0.26;
+    const consoleLen = c.dashZ + 0.1 - (ez - 0.45);
+    const cons = new THREE.Mesh(new THREE.BoxGeometry(0.26, consoleTop - c.floorY, consoleLen), mats.trim);
+    cons.position.set(0, (consoleTop + c.floorY) / 2, c.dashZ + 0.1 - consoleLen / 2);
+    kit.add(cons);
+    const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.16, 8), mats.metal);
+    lever.position.set(0, consoleTop + 0.08, ez + 0.12);
+    kit.add(lever);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), mats.grip);
+    knob.position.set(0, consoleTop + 0.17, ez + 0.12);
+    kit.add(knob);
+
+    // Door tops (window sills) on both sides
+    [1, -1].forEach(side => {
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, c.dashZ - ez + 0.9), mats.dash);
+      sill.position.set(side * (c.halfWidth - 0.03), c.screenY - 0.05, (c.dashZ + ez - 0.9) / 2 + 0.05);
+      kit.add(sill);
+    });
+
+    this.cabin = kit;
+    this.cabinMaterials = Object.values(mats);
+    this.chassisGroup.add(kit);
+    this.gaugeTimer = 0;
+    this.drawGauges(0, 0, 'N', 8600);
+  }
+
+  removeModelCabin() {
+    if (!this.cabin) return;
+    this.cabin.parent && this.cabin.parent.remove(this.cabin);
+    this.cabin.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isMesh && o.material !== undefined && !this.cabinMaterials.includes(o.material)) o.material.dispose(); });
+    this.cabinMaterials.forEach(m => m.dispose());
+    if (this.gaugeTexture) this.gaugeTexture.dispose();
+    this.cabin = null;
+    this.cabinWheel = null;
+    this.gaugeTexture = null;
+  }
+
+  // Rev counter (left) and speedometer (right), backlit like a real cluster
+  drawGauges(rpm, speedKmh, gear, redline) {
+    const g = this.gaugeCanvas.getContext('2d');
+    const W = this.gaugeCanvas.width, H = this.gaugeCanvas.height;
+    g.clearRect(0, 0, W, H);
+    const dial = (cx, value, max, step, label, redFrom) => {
+      const cy = 128, r = 108;
+      g.fillStyle = '#07080b';
+      g.beginPath(); g.arc(cx, cy, r + 16, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#7d828c';
+      g.lineWidth = 5;
+      g.beginPath(); g.arc(cx, cy, r + 14, 0, Math.PI * 2); g.stroke();
+      const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+      const ang = v => a0 + (a1 - a0) * Math.min(1, Math.max(0, v / max));
+      g.lineWidth = 6;
+      g.strokeStyle = '#2a2e36';
+      g.beginPath(); g.arc(cx, cy, r, a0, a1); g.stroke();
+      if (redFrom) {
+        g.strokeStyle = '#ff2a2a';
+        g.beginPath(); g.arc(cx, cy, r, ang(redFrom), a1); g.stroke();
+      }
+      g.fillStyle = '#e8ecf2';
+      g.font = 'bold 22px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      for (let v = 0; v <= max + 1e-6; v += step) {
+        const a = ang(v);
+        g.strokeStyle = redFrom && v >= redFrom ? '#ff2a2a' : '#e8ecf2';
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * (r - 4), cy + Math.sin(a) * (r - 4));
+        g.lineTo(cx + Math.cos(a) * (r - 18), cy + Math.sin(a) * (r - 18));
+        g.stroke();
+        g.fillText(label(v), cx + Math.cos(a) * (r - 38), cy + Math.sin(a) * (r - 38));
+      }
+      const a = ang(value);
+      g.strokeStyle = '#ff5a1f';
+      g.lineWidth = 6;
+      g.beginPath();
+      g.moveTo(cx - Math.cos(a) * 14, cy - Math.sin(a) * 14);
+      g.lineTo(cx + Math.cos(a) * (r - 10), cy + Math.sin(a) * (r - 10));
+      g.stroke();
+      g.fillStyle = '#1a1d22';
+      g.beginPath(); g.arc(cx, cy, 14, 0, Math.PI * 2); g.fill();
+    };
+    dial(128, rpm, 9000, 1000, v => String(v / 1000), redline);
+    dial(384, speedKmh, 340, 40, v => String(v), 0);
+    g.fillStyle = gear === 'R' ? '#ff4444' : '#00ffcc';
+    g.font = 'bold 46px sans-serif';
+    g.fillText(gear, 128, 196);
+    g.fillStyle = '#e8ecf2';
+    g.font = 'bold 34px sans-serif';
+    g.fillText(String(Math.round(speedKmh)), 384, 196);
+    this.gaugeTexture.needsUpdate = true;
   }
 
   // Cockpit view: the tinted windows (dark so they look right from outside) would black out the
   // driver's view, so the player's own glass is hidden while looking out from inside
   setCockpitView(inCockpit) {
     (this.modelGlass || []).forEach(o => { o.visible = !inCockpit; });
+    if (this.cabin) this.cabin.visible = inCockpit;
   }
 
   removeModel() {
+    this.removeModelCabin();
     (this.modelParts || []).forEach(part => part.parent && part.parent.remove(part));
     this.modelParts = [];
     if (this.modelPaint) this.modelPaint.dispose();
@@ -205,6 +403,7 @@ class CarModel {
 
   dispose() {
     this.disposed = true;
+    this.removeModelCabin();
     CarModel.instances.delete(this);
     if (this.modelPaint) this.modelPaint.dispose();
     (this.modelTaillights || []).forEach(m => m.dispose());
@@ -607,18 +806,21 @@ class CarModel {
 
     // Three.js Real Spotlights casting onto the road (Player car only)
     if (this.isPlayer) {
-      this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 600, 120, Math.PI * 0.18, 0.3, 2); // candela, physical falloff
+      // Narrow, bright beams aimed far down the road (candela, physical falloff). The old wide 32 deg
+      // cone lit the road right under the bumper: a blinding pool in the hood and bumper views, and
+      // little light further out.
+      this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 8000, 150, THREE.MathUtils.degToRad(8), 0.8, 2);
       this.leftHeadlightSpot.position.set(-0.65, 0.46, 2.1);
       const targetL = new THREE.Object3D();
-      targetL.position.set(-0.5, 0, 30);
+      targetL.position.set(-0.55, 0.2, 60);
       this.chassisGroup.add(targetL);
       this.leftHeadlightSpot.target = targetL;
       this.chassisGroup.add(this.leftHeadlightSpot);
 
-      this.rightHeadlightSpot = new THREE.SpotLight(0xffffff, 600, 120, Math.PI * 0.18, 0.3, 2);
+      this.rightHeadlightSpot = new THREE.SpotLight(0xffffff, 8000, 150, THREE.MathUtils.degToRad(8), 0.8, 2);
       this.rightHeadlightSpot.position.set(0.65, 0.46, 2.1);
       const targetR = new THREE.Object3D();
-      targetR.position.set(0.5, 0, 30);
+      targetR.position.set(0.55, 0.2, 60);
       this.chassisGroup.add(targetR);
       this.rightHeadlightSpot.target = targetR;
       this.chassisGroup.add(this.rightHeadlightSpot);
@@ -641,13 +843,13 @@ class CarModel {
       if (isNight) {
         this.leftHeadlightSpot.visible = true;
         this.rightHeadlightSpot.visible = true;
-        this.leftHeadlightSpot.intensity = 1200;
-        this.rightHeadlightSpot.intensity = 1200;
+        this.leftHeadlightSpot.intensity = 8000;
+        this.rightHeadlightSpot.intensity = 8000;
       } else if (isDusk) {
         this.leftHeadlightSpot.visible = true;
         this.rightHeadlightSpot.visible = true;
-        this.leftHeadlightSpot.intensity = 600;
-        this.rightHeadlightSpot.intensity = 600;
+        this.leftHeadlightSpot.intensity = 4000;
+        this.rightHeadlightSpot.intensity = 4000;
       } else {
         // Noon (midday): Headlight spotlights off
         this.leftHeadlightSpot.visible = false;
@@ -759,8 +961,12 @@ class CarModel {
    */
   update(physics, dt) {
     // 1. Sync Root Position and Base Orientation
+    // Tilt the body to the road surface (slope and banking); physics itself only yaws
     this.group.position.copy(physics.position);
     this.group.quaternion.copy(physics.quaternion);
+    if (physics.groundNormal) {
+      this.group.quaternion.premultiply(CarModel.tilt.setFromUnitVectors(CarModel.worldUp, physics.groundNormal));
+    }
 
     // 2. Chassis Pitch, Roll, and Squat/Dive
     // Accelerating squats the rear and lifts the nose; braking dives the nose (rotation about +X
@@ -783,6 +989,17 @@ class CarModel {
     // 4. Cockpit Steering Wheel Sync
     if (this.steeringWheel) {
       this.steeringWheel.rotation.z = physics.steerAngle * 2.2;
+    }
+    if (this.cabin && this.cabin.visible) {
+      // About 7:1 from road wheels to steering wheel; the gauges redraw at 20 Hz
+      this.cabinWheel.rotation.z = physics.steerAngle * 7.0;
+      this.gaugeTimer -= dt;
+      if (this.gaugeTimer <= 0) {
+        this.gaugeTimer = 0.05;
+        const speed = Math.abs(physics.speedKmh);
+        const gear = physics.currentGear === -1 ? 'R' : (speed < 1 && physics.rpm < 1200 ? 'N' : String(physics.currentGear));
+        this.drawGauges(physics.rpm, speed, gear, physics.redlineRpm - 1000);
+      }
     }
 
     // 5. Active Rear Aerodynamic Wing Tilt
@@ -831,3 +1048,4 @@ class CarModel {
 
 window.CarModel = CarModel;
 window.CAR_MODELS = CAR_MODELS;
+window.CAR_RIDE_OFFSET = CAR_RIDE_OFFSET;

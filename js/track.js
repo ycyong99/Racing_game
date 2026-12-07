@@ -18,6 +18,8 @@ function alignAlong(quaternion, dir, followSlope = false) {
   return quaternion.setFromEuler(new THREE.Euler(pitch, Math.atan2(dir.x, dir.z), 0, 'YXZ'));
 }
 window.alignAlong = alignAlong;
+const _worldUp = new THREE.Vector3(0, 1, 0);
+const _tiltQuat = new THREE.Quaternion();
 
 class RaceTrack {
   constructor(options = {}) {
@@ -899,6 +901,7 @@ class RaceTrack {
         tangent: f.tangent,
         right: f.right,
         bankSlope: f.bankedRight.y, // height change per metre across the banked road
+        normal: f.normal,
         distance: u * this.trackLength
       });
     }
@@ -913,13 +916,31 @@ class RaceTrack {
     const up = new THREE.Vector3(0, 1, 0);
     const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
     const bankAngle = Math.max(-0.12, Math.min(0.12, this.calculateCurvature(u) * 14.0));
+    const bankedRight = right.clone().applyAxisAngle(tangent, bankAngle);
     return {
       pt,
       tangent,
       right,
-      bankedRight: right.clone().applyAxisAngle(tangent, bankAngle),
-      bankedUp: up.clone().applyAxisAngle(tangent, bankAngle)
+      bankedRight,
+      bankedUp: up.clone().applyAxisAngle(tangent, bankAngle),
+      normal: new THREE.Vector3().crossVectors(bankedRight, tangent).normalize() // across the slope and the banking
     };
+  }
+
+  // Where a car sits on the road surface: `lateral` metres right of the centre line (same sign as
+  // queryRoad's sideDist), its origin `rideHeight` above the surface. The orientation follows the
+  // slope and the banking, so all four tyres touch the road.
+  surfacePose(u, lateral, rideHeight, outPos, outQuat) {
+    const f = this.bankFrameAt(u);
+    outPos.copy(f.pt)
+      .addScaledVector(f.bankedRight, lateral)
+      .addScaledVector(f.bankedUp, 0.14) // road deck thickness (see buildRoad)
+      .addScaledVector(f.normal, rideHeight);
+    if (outQuat) {
+      alignAlong(outQuat, f.tangent, false);
+      outQuat.premultiply(_tiltQuat.setFromUnitVectors(_worldUp, f.normal));
+    }
+    return f;
   }
 
   // Horizontal proximity query against the road centre line.
@@ -1315,7 +1336,7 @@ class RaceTrack {
       elevation: elevation + 0.14,
       tangent: wp.tangent,
       trackRight: wp.right,
-      normal: new THREE.Vector3(0, 1, 0),
+      normal: wp.normal, // road surface normal (slope and banking)
       roadWidth: this.roadWidth,
       distFromCenter: distFromCenter,
       waypointIndex: bestIdx,
