@@ -152,7 +152,20 @@ fades into the sky's horizon colour.
 | **Medium** | | 1x | 1024 | No | 1k |
 | **Mobile** | Phones | up to 1.25x | Off | No | 1k |
 
-Change it in **SETUP → Graphics Fidelity**. Credits for the skies and libraries are in [CREDITS.md](CREDITS.md).
+Change it in **SETUP → Graphics Fidelity**.
+
+### 🚗 Cars
+Pick your car in **SETUP → Car**; any paint colour applies to it. Rivals alternate the two detailed
+models in their own colours.
+
+| Car | Based on | Desktop / phone detail |
+| :--- | :--- | :--- |
+| **GT Coupe** (default) | Porsche 911 Carrera 4S model by Karol Miklas (CC BY-SA 4.0) | 163k / 35k triangles |
+| **Touring Classic** | BMW M3 E30 model by Martin Trafas (CC BY 4.0) | 114k / 34k triangles |
+| **Apex Concept** | The original procedural hypercar | — |
+
+The models are de-badged, simplified, and given steerable, spinning wheels by `tools/process_car.py`
+(run in Blender). Ultra/High use the detailed versions; Medium/Mobile the light ones. Credits for the skies and libraries are in [CREDITS.md](CREDITS.md).
 
 ---
 
@@ -167,6 +180,8 @@ Racing_game/
 ├── README.md             # Project documentation & GitHub guide
 ├── CREDITS.md            # Licences and attributions (three.js, HDR skies, car models)
 ├── assets/hdri/          # HDR skies (Poly Haven, CC0) at 1k (phones) and 2k (desktop)
+├── assets/cars/          # Car models (GLB, Draco + WebP): desktop and _lo phone versions
+├── tools/process_car.py  # Blender script that builds assets/cars from the source models
 ├── css/
 │   └── style.css         # Glassmorphism UI, speedometer, mini-map & responsive/phone layout
 ├── icons/                # App icon (icon.svg source + 192/512/maskable PNGs)
@@ -177,7 +192,7 @@ Racing_game/
     ├── audio.js          # Procedural Web Audio API engine & FX synthesizer
     ├── controls.js       # Keyboard, Gamepad (Xbox/PS), Touch & phone Tilt input manager
     ├── physics.js        # Vehicle physics engine, suspension roll, Pacejka drift friction
-    ├── car.js            # PBR hypercar 3D model generator, materials & active aero
+    ├── car.js            # Car models: glTF loading, paint, wheels, lights; procedural concept car
     ├── track.js          # Procedural 3D circuits (Alpine, Canyon, Tokyo Expressway)
     ├── ai.js             # Autonomous AI rival racers with pack overtaking
     ├── environment.js    # HDR sky lighting & reflections, sun from the sky image, fog, weather

@@ -33,7 +33,8 @@ class AIRacer {
     this.car = new CarModel({
       scene: this.scene,
       isPlayer: false,
-      primaryColor: this.color
+      primaryColor: this.color,
+      modelId: options.modelId
     });
 
     // AI Physics & State
@@ -328,7 +329,8 @@ class AIManager {
         track: this.track,
         name: cfg.name,
         color: cfg.color,
-        aggression: cfg.aggression
+        aggression: cfg.aggression,
+        modelId: i % 2 === 0 ? 'porsche911' : 'bmw_e30' // alternate the two detailed models
       });
       this.rivals.push(racer);
     }

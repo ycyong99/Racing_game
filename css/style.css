@@ -1418,3 +1418,21 @@ body.tilt-ready.control-tilt-full .touch-pedal {
     gap: 10px;
   }
 }
+
+/* Model and asset credits (Settings) */
+.credits-note {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.55);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.credits-note p {
+  margin-top: 6px;
+}
+.credits-note a {
+  color: #7fe9d6;
+}

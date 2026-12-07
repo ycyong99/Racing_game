@@ -5,11 +5,11 @@
  * on the next launch after it is published (no manual version bumps needed).
  */
 
-// v2: three.js r187 modules replaced the r128 scripts (the old cache is deleted on activate)
-const CACHE_NAME = 'apex-racer-v2';
+// v3: detailed car models (Draco-compressed); v2 moved to three.js r187 (old caches are deleted on activate)
+const CACHE_NAME = 'apex-racer-v3';
 
-// Precached for offline play. HDR skies (1-5 MB each) are not precached: each one is cached the
-// first time it is used, so a phone only stores the 1k skies it has actually raced under.
+// Precached for offline play. HDR skies (1-5 MB each) and car models (0.3-1.6 MB each) are not
+// precached: each is cached the first time it is used, so a phone only stores what it has loaded.
 const APP_FILES = [
   './',
   'index.html',
@@ -34,6 +34,9 @@ const APP_FILES = [
   'vendor/three-r187/addons/shaders/SMAAShader.js',
   'vendor/three-r187/addons/loaders/HDRLoader.js',
   'vendor/three-r187/addons/loaders/GLTFLoader.js',
+  'vendor/three-r187/addons/loaders/DRACOLoader.js',
+  'vendor/three-r187/addons/libs/draco/gltf/draco_wasm_wrapper.js',
+  'vendor/three-r187/addons/libs/draco/gltf/draco_decoder.wasm',
   'vendor/three-r187/addons/utils/BufferGeometryUtils.js',
   'vendor/three-r187/addons/utils/SkeletonUtils.js',
   'js/three-setup.js',

@@ -14,6 +14,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 window.THREE = Object.assign({}, THREE_CORE, {
   EffectComposer,
@@ -23,5 +24,6 @@ window.THREE = Object.assign({}, THREE_CORE, {
   OutputPass,
   SMAAPass,
   HDRLoader,
-  GLTFLoader
+  GLTFLoader,
+  DRACOLoader
 });

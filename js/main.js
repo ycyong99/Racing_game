@@ -106,10 +106,16 @@ class GameEngine {
     this.playerPhysics = new VehiclePhysics({ track: this.track });
     this.resetPlayerToGrid();
 
+    let playerModel = 'porsche911';
+    try {
+      const saved = localStorage.getItem('apex_car_model');
+      if (saved && (saved === 'concept' || window.CAR_MODELS[saved])) playerModel = saved;
+    } catch (e) {}
     this.playerCar = new CarModel({
       scene: this.scene,
       isPlayer: true,
-      primaryColor: 0xd40b1e
+      primaryColor: 0xd40b1e,
+      modelId: playerModel
     });
 
     // 4. Build AI Opponents
@@ -514,11 +520,14 @@ class GameEngine {
       3: { eye: [0.0, 0.22, 2.36], pitch: -0.01, fov: 72, fovGain: 12 }     // just ahead of the splitter
     };
     const mount = IN_CAR_MOUNTS[this.cameraMode];
+    this.playerCar.setCockpitView(this.cameraMode === 1);
     if (mount) {
       // Follow the body's pitch (brake dive, squat) but keep the horizon level
       const body = this.playerCar.chassisGroup;
       this.playerCar.group.updateMatrixWorld(true);
-      const [ex, ey, ez] = mount.eye;
+      // Detailed car models bring their own driver's eye, bonnet and bumper positions
+      const modelMounts = this.playerCar.cameraMounts;
+      const [ex, ey, ez] = modelMounts ? modelMounts[['', 'cockpit', 'hood', 'bumper'][this.cameraMode]] : mount.eye;
       const eye = body.localToWorld(new THREE.Vector3(ex, ey, ez));
       const look = body.localToWorld(new THREE.Vector3(ex, ey + Math.tan(mount.pitch) * 30, ez + 30));
 
@@ -681,6 +690,20 @@ class GameEngine {
         this.environment.applyPreset(preset);
       });
     });
+
+    // Car model picker
+    const carBtns = document.querySelectorAll('.btn-car-model');
+    this.syncCarModelUI = () => carBtns.forEach(b => b.classList.toggle('selected', b.getAttribute('data-car') === this.playerCar.modelId));
+    carBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-car');
+        this.playerCar.setModel(id);
+        try { localStorage.setItem('apex_car_model', id); } catch (e) {}
+        this.syncCarModelUI();
+        if (this.hud) this.hud.showToast(`CAR: ${btn.textContent.toUpperCase()}`);
+      });
+    });
+    this.syncCarModelUI();
 
     // Car Paint Swatches
     const paintSwatches = document.querySelectorAll('.paint-swatch');
@@ -1007,6 +1030,8 @@ class GameEngine {
       this.environment.setSkyResolution(tier.sky);
     }
     if (this.postprocessing) this.postprocessing.isEnabled = tier.post;
+    // Detailed car models: full detail on Ultra/High, the light versions on Medium/Mobile
+    CarModel.setLod(q === 'ultra' || q === 'high' ? 'hi' : 'lo');
     // Shadow-map toggles need materials recompiled, and the composer must match the new pixel ratio
     this.scene.traverse(obj => {
       if (obj.material) {

@@ -1,9 +1,68 @@
 /**
- * Antigravity Apex - High Fidelity 3D Hypercar Generator & Materials
- * Procedural supercar with PBR clearcoat paint, active aero, glowing brake discs, and volumetric headlights.
+ * Antigravity Apex - Car models
+ * Detailed glTF cars (built by tools/process_car.py from the models credited in CREDITS.md), with the
+ * original procedural hypercar as the "Apex Concept" option and as the stand-in while a model loads.
  */
 
+// The physics position sits this far above the road surface. Everything visual hangs from a root
+// group lowered by this amount, so tyres touch the road (the procedural car used to float 38 cm up).
+const CAR_RIDE_OFFSET = 0.38;
+
+// Detailed models: <file>.glb for desktop, <file>_lo.glb for phones.
+// mounts: in-car camera positions in car space (x left, y up from the ground, z forward)
+const CAR_MODELS = {
+  porsche911: {
+    file: 'porsche911',
+    label: 'GT Coupe',
+    taillight: { base: 1.0, brake: 4.0 },
+    mounts: { cockpit: [0.36, 1.04, -0.05], hood: [0.0, 1.08, 0.55], bumper: [0.0, 0.36, 2.3] }
+  },
+  bmw_e30: {
+    file: 'bmw_e30',
+    label: 'Touring Classic',
+    // The source lights were white behind a red see-through lens; plain glass loses the red, so tint the glow
+    taillight: { color: 0xff1a10, base: 0.8, brake: 4.0 },
+    mounts: { cockpit: [0.36, 1.12, -0.28], hood: [0.0, 1.16, 0.6], bumper: [0.0, 0.4, 2.28] }
+  }
+};
+const CAR_CONCEPT = 'concept'; // the procedural car
+
 class CarModel {
+  // Shared, cached model loading: every car of a type reuses one download and one set of geometry
+  static lod = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 'lo' : 'hi';
+  static instances = new Set();
+  static cache = new Map();
+  static loader = null;
+
+  static loadSource(id, lod) {
+    const key = `${id}_${lod}`;
+    if (!this.cache.has(key)) {
+      if (!this.loader) {
+        const draco = new THREE.DRACOLoader();
+        draco.setDecoderPath('vendor/three-r187/addons/libs/draco/gltf/');
+        this.loader = new THREE.GLTFLoader();
+        this.loader.setDRACOLoader(draco);
+      }
+      const file = CAR_MODELS[id].file + (lod === 'lo' ? '_lo' : '');
+      this.cache.set(key, this.loader.loadAsync(`assets/cars/${file}.glb`).then(gltf => {
+        gltf.scene.traverse(o => {
+          o.userData.sharedModel = true;
+          // Single-sided panels vanish when seen from inside the cabin (the roof, door cards)
+          if (o.isMesh) o.material.side = THREE.DoubleSide;
+        });
+        return gltf.scene;
+      }));
+    }
+    return this.cache.get(key);
+  }
+
+  // Graphics quality changed: swap every car to the matching level of detail
+  static setLod(lod) {
+    if (lod === this.lod) return;
+    this.lod = lod;
+    this.instances.forEach(car => car.setModel(car.modelId));
+  }
+
   constructor(options = {}) {
     this.scene = options.scene;
     this.isPlayer = options.isPlayer !== false;
@@ -31,15 +90,128 @@ class CarModel {
     this.buildMaterials();
     this.buildCar();
 
+    // Lower everything to road level (see CAR_RIDE_OFFSET)
+    this.root = new THREE.Group();
+    this.root.position.y = -CAR_RIDE_OFFSET;
+    [...this.group.children].forEach(child => this.root.add(child));
+    this.group.add(this.root);
+    this.proceduralWheels = this.wheels;
+
     if (this.scene) {
       this.scene.add(this.group);
     }
+
+    CarModel.instances.add(this);
+    this.setModel(options.modelId || CAR_CONCEPT);
+  }
+
+  // Show a detailed model (or the procedural concept car). Loads in the background; the current
+  // look stays until the model is ready.
+  setModel(id) {
+    this.modelId = CAR_MODELS[id] ? id : CAR_CONCEPT;
+    const request = (this.modelRequest = (this.modelRequest || 0) + 1);
+    if (this.modelId === CAR_CONCEPT) {
+      this.showProcedural(true);
+      this.removeModel();
+      this.cameraMounts = null;
+      return;
+    }
+    CarModel.loadSource(this.modelId, CarModel.lod)
+      .then(src => {
+        if (this.disposed || request !== this.modelRequest) return;
+        this.applyModel(src.clone(true));
+      })
+      .catch(err => console.warn(`Car model ${this.modelId} failed to load; keeping the concept car.`, err));
+  }
+
+  applyModel(model) {
+    this.removeModel();
+    this.showProcedural(false);
+    const cfg = CAR_MODELS[this.modelId];
+    this.cameraMounts = cfg.mounts;
+
+    // Per-car materials: paint (recoloured per car) and taillights (brake-light glow per car)
+    const srcPaint = (() => { let m = null; model.traverse(o => { if (o.isMesh && o.material.name === 'paint') m = o.material; }); return m; })();
+    this.modelPaint = new THREE.MeshPhysicalMaterial({
+      name: 'paint',
+      color: this.primaryColor,
+      metalness: srcPaint ? srcPaint.metalness : 0.6,
+      roughness: srcPaint ? Math.min(srcPaint.roughness, 0.45) : 0.3,
+      metalnessMap: srcPaint ? srcPaint.metalnessMap : null,
+      roughnessMap: srcPaint ? srcPaint.roughnessMap : null,
+      aoMap: srcPaint ? srcPaint.aoMap : null,
+      normalMap: srcPaint ? srcPaint.normalMap : null,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06
+    });
+    this.modelTaillights = [];
+    this.modelGlass = [];
+    const castShadows = CarModel.lod === 'hi';
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      if (/window|glass/i.test(o.material.name)) this.modelGlass.push(o);
+      o.castShadow = castShadows;
+      o.receiveShadow = castShadows;
+      if (o.material.name === 'paint') {
+        o.material = this.modelPaint;
+      } else if (o.material.name === 'taillight') {
+        o.material = o.material.clone();
+        if (cfg.taillight.color) o.material.emissive.setHex(cfg.taillight.color);
+        o.material.userData.baseEmissive = cfg.taillight.base;
+        o.material.userData.brakeEmissive = cfg.taillight.brake;
+        this.modelTaillights.push(o.material);
+      }
+    });
+
+    // Body pitches and rolls with the chassis; wheels hang from the lowered root and steer/spin
+    const body = model.getObjectByName('body');
+    if (body) this.chassisGroup.add(body);
+    this.modelParts = body ? [body] : [];
+    this.wheels = [];
+    ['FL', 'FR', 'RL', 'RR'].forEach(key => {
+      const pivot = model.getObjectByName(`wheel_${key}`);
+      const spin = model.getObjectByName(`wheel_${key}_spin`);
+      if (!pivot || !spin) return;
+      this.root.add(pivot);
+      this.modelParts.push(pivot);
+      this.wheels.push({ assembly: pivot, spinGroup: spin, isFront: key[0] === 'F', isLeft: key[1] === 'L' });
+    });
+  }
+
+  // Cockpit view: the tinted windows (dark so they look right from outside) would black out the
+  // driver's view, so the player's own glass is hidden while looking out from inside
+  setCockpitView(inCockpit) {
+    (this.modelGlass || []).forEach(o => { o.visible = !inCockpit; });
+  }
+
+  removeModel() {
+    (this.modelParts || []).forEach(part => part.parent && part.parent.remove(part));
+    this.modelParts = [];
+    if (this.modelPaint) this.modelPaint.dispose();
+    (this.modelTaillights || []).forEach(m => m.dispose());
+    this.modelPaint = null;
+    this.modelTaillights = [];
+    this.wheels = this.proceduralWheels;
+  }
+
+  // The procedural body and wheels; exhaust flames and headlights stay with every model
+  showProcedural(visible) {
+    this.chassisGroup.children.forEach(o => {
+      if (o.isLight || this.exhaustFlames.includes(o) || (this.modelParts || []).includes(o)) return;
+      o.visible = visible;
+    });
+    (this.proceduralWheels || []).forEach(w => { w.assembly.visible = visible; });
   }
 
   dispose() {
+    this.disposed = true;
+    CarModel.instances.delete(this);
+    if (this.modelPaint) this.modelPaint.dispose();
+    (this.modelTaillights || []).forEach(m => m.dispose());
     if (this.group && this.scene) {
       this.scene.remove(this.group);
       this.group.traverse(child => {
+        if (child.userData.sharedModel) return; // geometry/materials shared with other cars
         if (child.geometry) child.geometry.dispose();
         if (child.material) {
           if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
@@ -195,6 +367,9 @@ class CarModel {
     this.primaryColor = hexColor;
     if (this.materials.bodyPaint) {
       this.materials.bodyPaint.color.setHex(hexColor);
+    }
+    if (this.modelPaint) {
+      this.modelPaint.color.setHex(hexColor);
     }
   }
 
@@ -588,7 +763,9 @@ class CarModel {
     this.group.quaternion.copy(physics.quaternion);
 
     // 2. Chassis Pitch, Roll, and Squat/Dive
-    this.chassisGroup.rotation.x = physics.pitchAngle;
+    // Accelerating squats the rear and lifts the nose; braking dives the nose (rotation about +X
+    // dips the front, hence the minus). Scaled down: full-size models made the old value look extreme.
+    this.chassisGroup.rotation.x = -physics.pitchAngle * 0.6;
     this.chassisGroup.rotation.z = physics.rollAngle;
 
     // 3. Wheel Rotations & Steering
@@ -628,6 +805,9 @@ class CarModel {
     // Use the live brake state; disc heat lingers for seconds after the pedal is released
     const isBraking = !!physics.isBraking;
     this.materials.taillightLens.emissiveIntensity = isBraking ? 6.0 : 2.5;
+    (this.modelTaillights || []).forEach(m => {
+      m.emissiveIntensity = isBraking ? m.userData.brakeEmissive : m.userData.baseEmissive;
+    });
 
     // 8. Dynamic Exhaust Flames (Gear shifts and NOS)
     const isNos = physics.isNosActive;
@@ -650,3 +830,4 @@ class CarModel {
 }
 
 window.CarModel = CarModel;
+window.CAR_MODELS = CAR_MODELS;
