@@ -51,7 +51,7 @@ class GameEngine {
     this.cameraShakeIntensity = 0;
 
     // Timing
-    this.clock = new THREE.Clock();
+    this.timer = new THREE.Timer(); // THREE.Clock is deprecated in r187
     this.isRunning = false;
 
     // Quality setting
@@ -93,10 +93,11 @@ class GameEngine {
     });
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // Neutral (Khronos PBR Neutral) keeps paint and kerb colours true; ACES/AgX washed them out with HDR skies
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft was removed in r187; softness comes from shadow.radius
 
     // 2. Build Track
     this.track = new RaceTrack({ scene: this.scene, trackId: this.currentTrackId });
@@ -991,23 +992,21 @@ class GameEngine {
     document.querySelectorAll('.btn-quality').forEach(b => b.classList.toggle('selected', b.getAttribute('data-quality') === q));
     // Mobile drops the dozens of streetlight/tunnel lights (lamps still glow) along with shadows and bloom
     if (this.track && this.track.setLowPowerLighting) this.track.setLowPowerLighting(q === 'mobile');
-    if (q === 'mobile') {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
-      this.renderer.shadowMap.enabled = false;
-      if (this.postprocessing) this.postprocessing.isEnabled = false;
-    } else if (q === 'ultra') {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
-      this.renderer.shadowMap.enabled = true;
-      if (this.postprocessing) this.postprocessing.isEnabled = true;
-    } else if (q === 'high') {
-      this.renderer.setPixelRatio(1.0);
-      this.renderer.shadowMap.enabled = true;
-      if (this.postprocessing) this.postprocessing.isEnabled = true;
-    } else if (q === 'medium') {
-      this.renderer.setPixelRatio(1.0);
-      this.renderer.shadowMap.enabled = false;
-      if (this.postprocessing) this.postprocessing.isEnabled = false;
+    //            pixel ratio cap      shadow map  bloom/MSAA/blur  HDR sky
+    const TIERS = {
+      ultra:  { pixelRatio: 2.0,  shadows: 4096, post: true,  sky: '2k' },  // desktop default
+      high:   { pixelRatio: 1.5,  shadows: 2048, post: true,  sky: '2k' },
+      medium: { pixelRatio: 1.0,  shadows: 1024, post: false, sky: '1k' },
+      mobile: { pixelRatio: 1.25, shadows: 0,    post: false, sky: '1k' }   // phone default
+    };
+    const tier = TIERS[q] || TIERS.ultra;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, tier.pixelRatio));
+    this.renderer.shadowMap.enabled = tier.shadows > 0;
+    if (this.environment) {
+      if (tier.shadows > 0) this.environment.setShadowMapSize(tier.shadows);
+      this.environment.setSkyResolution(tier.sky);
     }
+    if (this.postprocessing) this.postprocessing.isEnabled = tier.post;
     // Shadow-map toggles need materials recompiled, and the composer must match the new pixel ratio
     this.scene.traverse(obj => {
       if (obj.material) {
@@ -1023,7 +1022,8 @@ class GameEngine {
     if (!this.isRunning) return;
     requestAnimationFrame(() => this.animate());
 
-    const dt = Math.min(0.045, this.clock.getDelta());
+    this.timer.update();
+    const dt = Math.min(0.045, this.timer.getDelta());
 
     // 1. Process Input
     window.Input.update();

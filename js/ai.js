@@ -108,7 +108,7 @@ class AIRacer {
     const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
 
     this.position.copy(pt).add(right.multiplyScalar(this.laneOffset)).add(new THREE.Vector3(0, 0.52, 0));
-    this.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+    alignAlong(this.quaternion, tangent, true);
 
     // Sync visual model immediately on the starting grid
     if (this.car && this.car.group) {
@@ -238,7 +238,7 @@ class AIRacer {
     this.position.copy(targetPos);
 
     // Look smoothly along tangent
-    const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+    const targetQuat = alignAlong(new THREE.Quaternion(), tangent, true);
     this.quaternion.slerp(targetQuat, dt * 8);
 
     // 7. Visual updates

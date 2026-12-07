@@ -5,8 +5,11 @@
  * on the next launch after it is published (no manual version bumps needed).
  */
 
-const CACHE_NAME = 'apex-racer-v1';
+// v2: three.js r187 modules replaced the r128 scripts (the old cache is deleted on activate)
+const CACHE_NAME = 'apex-racer-v2';
 
+// Precached for offline play. HDR skies (1-5 MB each) are not precached: each one is cached the
+// first time it is used, so a phone only stores the 1k skies it has actually raced under.
 const APP_FILES = [
   './',
   'index.html',
@@ -15,13 +18,25 @@ const APP_FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
-  'vendor/three/three.min.js',
-  'vendor/three/CopyShader.js',
-  'vendor/three/LuminosityHighPassShader.js',
-  'vendor/three/EffectComposer.js',
-  'vendor/three/RenderPass.js',
-  'vendor/three/ShaderPass.js',
-  'vendor/three/UnrealBloomPass.js',
+  'vendor/three-r187/build/three.module.js',
+  'vendor/three-r187/build/three.core.js',
+  'vendor/three-r187/addons/postprocessing/EffectComposer.js',
+  'vendor/three-r187/addons/postprocessing/RenderPass.js',
+  'vendor/three-r187/addons/postprocessing/ShaderPass.js',
+  'vendor/three-r187/addons/postprocessing/UnrealBloomPass.js',
+  'vendor/three-r187/addons/postprocessing/OutputPass.js',
+  'vendor/three-r187/addons/postprocessing/SMAAPass.js',
+  'vendor/three-r187/addons/postprocessing/Pass.js',
+  'vendor/three-r187/addons/postprocessing/MaskPass.js',
+  'vendor/three-r187/addons/shaders/CopyShader.js',
+  'vendor/three-r187/addons/shaders/LuminosityHighPassShader.js',
+  'vendor/three-r187/addons/shaders/OutputShader.js',
+  'vendor/three-r187/addons/shaders/SMAAShader.js',
+  'vendor/three-r187/addons/loaders/HDRLoader.js',
+  'vendor/three-r187/addons/loaders/GLTFLoader.js',
+  'vendor/three-r187/addons/utils/BufferGeometryUtils.js',
+  'vendor/three-r187/addons/utils/SkeletonUtils.js',
+  'js/three-setup.js',
   'js/audio.js',
   'js/controls.js',
   'js/physics.js',

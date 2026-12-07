@@ -541,26 +541,28 @@
     <div class="rotate-sub">Apex Racer is played in landscape, held like a steering wheel.</div>
   </div>
 
-  <!-- Libraries: Three.js r128 and Postprocessing Passes (bundled locally so the installed app works offline) -->
-  <script src="vendor/three/three.min.js"></script>
-  <script src="vendor/three/CopyShader.js"></script>
-  <script src="vendor/three/LuminosityHighPassShader.js"></script>
-  <script src="vendor/three/EffectComposer.js"></script>
-  <script src="vendor/three/RenderPass.js"></script>
-  <script src="vendor/three/ShaderPass.js"></script>
-  <script src="vendor/three/UnrealBloomPass.js"></script>
+  <!-- three.js r187 (ES modules, bundled locally so the installed app works offline) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three-r187/build/three.module.js",
+        "three/addons/": "./vendor/three-r187/addons/"
+      }
+    }
+  </script>
+  <script type="module" src="js/three-setup.js"></script>
 
-  <!-- Game Scripts -->
-  <script src="js/audio.js"></script>
-  <script src="js/controls.js"></script>
-  <script src="js/physics.js"></script>
-  <script src="js/car.js"></script>
-  <script src="js/track.js"></script>
-  <script src="js/ai.js"></script>
-  <script src="js/environment.js"></script>
-  <script src="js/postprocessing.js"></script>
-  <script src="js/hud.js"></script>
-  <script src="js/main.js"></script>
+  <!-- Game Scripts (modules run in this order, after three-setup.js has defined THREE) -->
+  <script type="module" src="js/audio.js"></script>
+  <script type="module" src="js/controls.js"></script>
+  <script type="module" src="js/physics.js"></script>
+  <script type="module" src="js/car.js"></script>
+  <script type="module" src="js/track.js"></script>
+  <script type="module" src="js/ai.js"></script>
+  <script type="module" src="js/environment.js"></script>
+  <script type="module" src="js/postprocessing.js"></script>
+  <script type="module" src="js/hud.js"></script>
+  <script type="module" src="js/main.js"></script>
 
   <!-- Offline support for the installed app (needs https:// or localhost) -->
   <script>

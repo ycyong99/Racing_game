@@ -1,7 +1,26 @@
 /**
  * Antigravity Apex - Dynamic Environment & Weather System
- * Skybox gradients, atmospheric lighting, rain simulation, wet road puddles, and particle FX.
+ * HDR sky lighting, atmospheric fog, rain simulation, wet road puddles, and particle FX.
+ *
+ * Each time-of-day preset uses a real HDR sky (Poly Haven, CC0) as both the visible background
+ * and the image-based light: it lights every surface and is what car paint, glass and wet roads
+ * reflect. The sun light (for shadows) is aimed and coloured from the brightest point of the same
+ * image, and the fog takes the image's horizon colour, so sky, light and haze agree.
  */
+
+// sky: HDR file in assets/hdri (loaded at 2k on desktop, 1k on phones); null keeps the procedural sky
+// env / bg: brightness of the sky's lighting / of the visible sky; sun: shadow-casting light (lux-like units)
+const SKY_PRESETS = {
+  noon:  { sky: 'kloofendal_48d_partly_cloudy_puresky', env: 1.0, bg: 1.0, sun: 3.2, exposure: 0.85 },
+  dusk:  { sky: 'belfast_sunset_puresky', env: 1.1, bg: 1.0, sun: 2.6, exposure: 1.0 },
+  // This night HDR is stored at a bright (moonlit) exposure, so it is dimmed hard
+  night: { sky: 'kloppenheim_02_puresky', env: 0.25, bg: 0.1, sun: 0.3, exposure: 1.0 },
+  rain:  { sky: 'overcast_soil_puresky', env: 0.32, bg: 0.22, sun: 0.25, exposure: 1.1 },
+  cyber: { sky: null, envSky: 'kloppenheim_02_puresky', env: 0.35, sun: 1.6, exposure: 1.0 }
+};
+
+// Brightest value kept in a loaded sky (linear units); see capSkyBrightness
+const SKY_PEAK_CAP = 24;
 
 class EnvironmentSystem {
   constructor(options = {}) {
@@ -29,10 +48,156 @@ class EnvironmentSystem {
     this.sparkParticles = [];
     this.skidmarks = [];
 
+    // HDR skies: desktop loads 2k, phones 1k (changed later by the graphics quality setting)
+    const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    this.skyResolution = isTouch ? '1k' : '2k';
+    this.skyCache = new Map();   // "file_res" -> loaded sky (kept for the last couple used)
+    this.skyRequest = 0;         // ignores slow loads that a newer preset change superseded
+    this.pmrem = this.renderer ? new THREE.PMREMGenerator(this.renderer) : null;
+
     this.initSky();
     this.initLighting();
     this.initWeatherParticles();
-    this.applyPreset('sunset');
+    this.applyPreset('sunset', { loadSky: false }); // the game applies the saved preset right after
+  }
+
+  setSkyResolution(res) {
+    if (res === this.skyResolution) return;
+    this.skyResolution = res;
+    this.loadSky(this.currentPreset);
+  }
+
+  // Sharper shadows on faster tiers; the map is rebuilt at the new size on the next frame
+  setShadowMapSize(size) {
+    const shadow = this.sunLight.shadow;
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.set(size, size);
+    if (shadow.map) {
+      shadow.map.dispose();
+      shadow.map = null;
+    }
+  }
+
+  // Load (or reuse) the preset's HDR sky and apply it once ready
+  loadSky(presetName) {
+    const cfg = SKY_PRESETS[presetName === 'daylight' ? 'noon' : presetName === 'sunset' ? 'dusk' : presetName];
+    const file = cfg && (cfg.sky || cfg.envSky);
+    const request = ++this.skyRequest;
+    if (!file || !this.pmrem || !THREE.HDRLoader) return;
+
+    const key = `${file}_${this.skyResolution}`;
+    const cached = this.skyCache.get(key);
+    if (cached) {
+      this.applySky(cached, cfg);
+      return;
+    }
+
+    new THREE.HDRLoader().load(`assets/hdri/${key}.hdr`, (tex) => {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const analysis = EnvironmentSystem.analyseSky(tex);  // find the sun before capping it
+      EnvironmentSystem.capSkyBrightness(tex, SKY_PEAK_CAP);
+      const sky = {
+        background: tex,
+        environment: this.pmrem.fromEquirectangular(tex).texture,
+        ...analysis
+      };
+      this.skyCache.set(key, sky);
+      // Keep GPU memory in check: the current sky plus one previous
+      while (this.skyCache.size > 2) {
+        const [oldKey, old] = this.skyCache.entries().next().value;
+        if (old === sky) break;
+        old.background.dispose();
+        old.environment.dispose();
+        this.skyCache.delete(oldKey);
+      }
+      if (request === this.skyRequest) this.applySky(sky, cfg);
+    }, undefined, (err) => console.warn('Sky failed to load, keeping the procedural sky:', err));
+  }
+
+  applySky(sky, cfg) {
+    const showSky = !!cfg.sky;
+    this.scene.environment = sky.environment;
+    this.scene.environmentIntensity = cfg.env;
+    if (showSky) {
+      this.scene.background = sky.background;
+      this.scene.backgroundIntensity = cfg.bg;
+      this.skyMesh.visible = false;
+      // Haze into the sky's own horizon colour
+      this.scene.fog.color.setRGB(sky.horizon.r * cfg.bg, sky.horizon.g * cfg.bg, sky.horizon.b * cfg.bg);
+    }
+    // Sun/moon from the image: shadows fall away from where the sky is brightest
+    if (sky.sunDirection && cfg.sky) {
+      this.sunDirectionOffset.copy(sky.sunDirection).multiplyScalar(320);
+      this.sunLight.color.copy(sky.sunColor);
+    }
+    // The sky now provides all fill light
+    this.ambientLight.intensity = 0;
+    if (this.hemisphereLight) this.hemisphereLight.intensity = 0;
+  }
+
+  // Sun and moon discs in HDR skies are thousands of times brighter than the sky around them;
+  // left as-is they flood the screen through bloom and add a second hard sun to the reflections.
+  // The directional light already carries the sun's light, so cap the disc.
+  static capSkyBrightness(tex, cap) {
+    const data = tex.image.data;
+    if (data instanceof Uint16Array) {
+      const capHalf = THREE.DataUtils.toHalfFloat(cap);
+      for (let i = 0; i < data.length; i++) {
+        if ((i & 3) !== 3 && THREE.DataUtils.fromHalfFloat(data[i]) > cap) data[i] = capHalf;
+      }
+    } else {
+      for (let i = 0; i < data.length; i++) {
+        if ((i & 3) !== 3 && data[i] > cap) data[i] = cap;
+      }
+    }
+    tex.needsUpdate = true;
+  }
+
+  // Find the sun (brightest point above the horizon), its colour, and the average horizon colour
+  // of an equirectangular HDR. Data rows run top (zenith) to bottom; three samples it with flipY.
+  static analyseSky(tex) {
+    const { data, width: W, height: H } = tex.image;
+    const half = data instanceof Uint16Array;
+    const val = (i) => (half ? THREE.DataUtils.fromHalfFloat(data[i]) : data[i]);
+    const lum = (i) => 0.2126 * val(i) + 0.7152 * val(i + 1) + 0.0722 * val(i + 2);
+
+    let best = -1, bestRow = 0, bestCol = 0, total = 0, count = 0;
+    for (let r = 0; r < H / 2; r += 2) {
+      for (let c = 0; c < W; c += 2) {
+        const l = lum((r * W + c) * 4);
+        total += l; count++;
+        if (l > best) { best = l; bestRow = r; bestCol = c; }
+      }
+    }
+
+    // Horizon colour: average of a thin band just above the horizon
+    const horizon = new THREE.Color(0, 0, 0);
+    let n = 0;
+    for (let r = Math.floor(H * 0.44); r < Math.floor(H * 0.5); r++) {
+      for (let c = 0; c < W; c += 4) {
+        const i = (r * W + c) * 4;
+        horizon.r += val(i); horizon.g += val(i + 1); horizon.b += val(i + 2); n++;
+      }
+    }
+    horizon.multiplyScalar(1 / n);
+
+    // Direction from the equirect pixel (inverse of three's equirectUv)
+    const u = (bestCol + 0.5) / W;
+    const v = 1 - (bestRow + 0.5) / H;
+    const lat = (v - 0.5) * Math.PI;
+    const lon = (u - 0.5) * Math.PI * 2;
+    const dir = new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon));
+    // Keep the light high enough to light the road even when the sun sits on the horizon
+    if (dir.y < 0.12) { dir.y = 0.12; dir.normalize(); }
+
+    const i = (bestRow * W + bestCol) * 4;
+    const sunColor = new THREE.Color(val(i), val(i + 1), val(i + 2));
+    const maxC = Math.max(sunColor.r, sunColor.g, sunColor.b) || 1;
+    sunColor.multiplyScalar(1 / maxC);
+
+    // Only trust the direction if there is a clear hot spot (not an evenly overcast sky)
+    const average = total / count;
+    return { sunDirection: best > average * 6 ? dir : null, sunColor, horizon };
   }
 
   initSky() {
@@ -64,6 +229,8 @@ class EnvironmentSystem {
         void main() {
           float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
           gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
       side: THREE.BackSide,
@@ -93,6 +260,7 @@ class EnvironmentSystem {
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0001;
     this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.radius = 2.5; // soft penumbra (PCF)
 
     this.scene.add(this.sunLight.target);
     this.scene.add(this.sunLight);
@@ -140,9 +308,12 @@ class EnvironmentSystem {
     this.scene.add(this.rainParticles);
   }
 
-  applyPreset(presetName) {
+  applyPreset(presetName, { loadSky = true } = {}) {
     this.currentPreset = presetName;
     const lensOverlay = document.getElementById('rain-lens-overlay');
+    // Procedural sky and fill lights below are the look until the HDR sky has loaded
+    // (or if it can't); the HDR sky then replaces background, fill light, fog colour and sun direction.
+    this.skyMesh.visible = true;
 
     if (presetName === 'noon' || presetName === 'daylight') {
       // 1. NOON (Midday Clear Sun & Maximum Visibility)
@@ -300,6 +471,14 @@ class EnvironmentSystem {
         this.track.setStreetlightsActive(true, 2.0);
       }
     }
+
+    // Physically based light levels for the HDR-lit scene
+    const cfg = SKY_PRESETS[presetName === 'daylight' ? 'noon' : presetName === 'sunset' ? 'dusk' : presetName];
+    if (cfg) {
+      this.sunLight.intensity = cfg.sun;
+      if (this.renderer) this.renderer.toneMappingExposure = cfg.exposure;
+    }
+    if (loadSky) this.loadSky(presetName);
   }
 
   setRoadWetness(isWet) {

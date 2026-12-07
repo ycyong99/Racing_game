@@ -138,6 +138,24 @@ Toggle lighting and atmospheric conditions at any time (<kbd>T</kbd> key):
 
 ---
 
+## 🌄 Graphics & Quality Levels
+
+Rendered with **three.js r187**. Each time of day uses a real HDR sky photograph as the background
+and as the light source: it lights every surface and is what the car paint, glass and wet roads reflect.
+The shadow-casting sun is aimed and coloured from the sun's position in the same image, and the fog
+fades into the sky's horizon colour.
+
+| Quality | Default on | Resolution | Shadows | Bloom / anti-aliasing / speed blur | HDR sky |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Ultra** | Desktop | up to 2x | 4096 | Yes | 2k |
+| **High** | | up to 1.5x | 2048 | Yes | 2k |
+| **Medium** | | 1x | 1024 | No | 1k |
+| **Mobile** | Phones | up to 1.25x | Off | No | 1k |
+
+Change it in **SETUP → Graphics Fidelity**. Credits for the skies and libraries are in [CREDITS.md](CREDITS.md).
+
+---
+
 ## 📁 Project Structure
 
 ```
@@ -147,11 +165,14 @@ Racing_game/
 ├── sw.js                 # Service worker: offline play & automatic updates for the installed app
 ├── launch.bat            # One-click Windows batch launcher
 ├── README.md             # Project documentation & GitHub guide
+├── CREDITS.md            # Licences and attributions (three.js, HDR skies, car models)
+├── assets/hdri/          # HDR skies (Poly Haven, CC0) at 1k (phones) and 2k (desktop)
 ├── css/
 │   └── style.css         # Glassmorphism UI, speedometer, mini-map & responsive/phone layout
 ├── icons/                # App icon (icon.svg source + 192/512/maskable PNGs)
-├── vendor/three/         # Three.js r128 + postprocessing passes, bundled for offline play
+├── vendor/three-r187/    # three.js r187 (ES modules) + add-ons, bundled for offline play
 └── js/
+    ├── three-setup.js    # Loads three.js r187 modules and exposes the THREE namespace
     ├── main.js           # Game loop orchestrator, race state machine, camera director
     ├── audio.js          # Procedural Web Audio API engine & FX synthesizer
     ├── controls.js       # Keyboard, Gamepad (Xbox/PS), Touch & phone Tilt input manager
@@ -159,8 +180,8 @@ Racing_game/
     ├── car.js            # PBR hypercar 3D model generator, materials & active aero
     ├── track.js          # Procedural 3D circuits (Alpine, Canyon, Tokyo Expressway)
     ├── ai.js             # Autonomous AI rival racers with pack overtaking
-    ├── environment.js    # Skybox shaders, lighting presets (Noon, Dusk, Night, Rain)
-    ├── postprocessing.js # ACES tone mapping, calibrated Unreal bloom, speed blur
+    ├── environment.js    # HDR sky lighting & reflections, sun from the sky image, fog, weather
+    ├── postprocessing.js # HDR pipeline: MSAA, bloom, speed blur, Neutral tone mapping
     └── hud.js            # Real-time dashboard telemetry, mini-map, lap timing
 ```
 

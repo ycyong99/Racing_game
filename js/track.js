@@ -6,6 +6,19 @@
  * 3. Neo Tokyo Expressway (Urban super-speedway with suspension bridge & glowing skyscrapers)
  */
 
+// Streetlight brightness: the presets pass a 1.2-2.8 level, scaled to candela for physical lighting
+const STREETLIGHT_CANDELA = 140;
+
+// Orient an object so its local +Z points along dir: yaw always, pitch only when followSlope
+// (cars). Quaternion.setFromUnitVectors took the shortest arc instead, which rolled objects
+// over (up to ~30 degrees) wherever the road heads roughly along -Z on a slope.
+function alignAlong(quaternion, dir, followSlope = false) {
+  const flat = Math.hypot(dir.x, dir.z) || 1e-6;
+  const pitch = followSlope ? -Math.atan2(dir.y, flat) : 0;
+  return quaternion.setFromEuler(new THREE.Euler(pitch, Math.atan2(dir.x, dir.z), 0, 'YXZ'));
+}
+window.alignAlong = alignAlong;
+
 class RaceTrack {
   constructor(options = {}) {
     this.scene = options.scene;
@@ -181,6 +194,8 @@ class RaceTrack {
     ctx.stroke();
 
     const roadTex = new THREE.CanvasTexture(roadCanvas);
+    roadTex.colorSpace = THREE.SRGBColorSpace;
+    roadTex.anisotropy = 8; // keeps markings sharp at grazing angles (clamped to the GPU maximum)
     roadTex.wrapS = THREE.RepeatWrapping;
     roadTex.wrapT = THREE.RepeatWrapping;
     roadTex.repeat.set(1, 1);
@@ -222,7 +237,7 @@ class RaceTrack {
       const archGeo = new THREE.TorusGeometry(10.5, 0.8, 8, 18, Math.PI);
       const archMesh = new THREE.Mesh(archGeo, this.materials.concrete);
       archMesh.position.copy(pt).add(up.clone().multiplyScalar(1.0));
-      archMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+      alignAlong(archMesh.quaternion, tangent);
       this.group.add(archMesh);
 
       if (i % 2 === 0) {
@@ -237,7 +252,7 @@ class RaceTrack {
         lightMesh.quaternion.copy(archMesh.quaternion);
         this.group.add(lightMesh);
 
-        const point = new THREE.PointLight(0xffaa44, 2.5, 30);
+        const point = new THREE.PointLight(0xffaa44, 300, 30, 2); // candela, physical falloff
         point.position.copy(lightMesh.position).sub(up.clone().multiplyScalar(0.8));
         point.visible = !this.lowPowerLighting;
         this.group.add(point);
@@ -254,7 +269,7 @@ class RaceTrack {
 
     const gantryGroup = new THREE.Group();
     gantryGroup.position.copy(startPt);
-    gantryGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+    alignAlong(gantryGroup.quaternion, tangent);
 
     const pillarGeo = new THREE.BoxGeometry(0.8, 9.0, 0.8);
     const pL = new THREE.Mesh(pillarGeo, this.materials.guardrail);
@@ -285,7 +300,7 @@ class RaceTrack {
     const standMat = new THREE.MeshStandardMaterial({ color: 0x333b48, roughness: 0.8 });
     const standL = new THREE.Mesh(standGeo, standMat);
     standL.position.copy(startPt).add(right.clone().multiplyScalar(-18.0)).add(up.clone().multiplyScalar(3.0)).add(tangent.clone().multiplyScalar(30));
-    standL.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+    alignAlong(standL.quaternion, tangent);
     standL.castShadow = true;
 
     const roofGeo = new THREE.BoxGeometry(11.0, 0.5, 62.0);
@@ -422,6 +437,8 @@ class RaceTrack {
     ctx.fillRect(720, 0, 120, 1024);
 
     const roadTex = new THREE.CanvasTexture(roadCanvas);
+    roadTex.colorSpace = THREE.SRGBColorSpace;
+    roadTex.anisotropy = 8; // keeps markings sharp at grazing angles (clamped to the GPU maximum)
     roadTex.wrapS = THREE.RepeatWrapping;
     roadTex.wrapT = THREE.RepeatWrapping;
     roadTex.repeat.set(1, 1);
@@ -493,7 +510,7 @@ class RaceTrack {
     const bridgeArchGeo = new THREE.TorusGeometry(18.0, 2.2, 8, 20, Math.PI);
     const bridgeMesh = new THREE.Mesh(bridgeArchGeo, this.materials.concrete);
     bridgeMesh.position.copy(bridgePt).sub(new THREE.Vector3(0, 10, 0));
-    bridgeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), bridgeTan);
+    alignAlong(bridgeMesh.quaternion, bridgeTan);
     this.group.add(bridgeMesh);
 
     // 4. Start Gantry with Rustic Steel Truss
@@ -506,7 +523,7 @@ class RaceTrack {
 
     const gantry = new THREE.Group();
     gantry.position.copy(startPt);
-    gantry.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+    alignAlong(gantry.quaternion, tangent);
 
     const pillarGeo = new THREE.BoxGeometry(0.9, 8.5, 0.9);
     const pL = new THREE.Mesh(pillarGeo, this.materials.guardrail);
@@ -620,6 +637,8 @@ class RaceTrack {
     ctx.stroke();
 
     const roadTex = new THREE.CanvasTexture(roadCanvas);
+    roadTex.colorSpace = THREE.SRGBColorSpace;
+    roadTex.anisotropy = 8; // keeps markings sharp at grazing angles (clamped to the GPU maximum)
     roadTex.wrapS = THREE.RepeatWrapping;
     roadTex.wrapT = THREE.RepeatWrapping;
     roadTex.repeat.set(1, 1);
@@ -709,7 +728,7 @@ class RaceTrack {
     towerUs.forEach(tu => {
       const towerGroup = new THREE.Group();
       towerGroup.position.copy(this.curve.getPointAt(tu));
-      towerGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.curve.getTangentAt(tu).normalize());
+      alignAlong(towerGroup.quaternion, this.curve.getTangentAt(tu).normalize());
 
       // Left & Right Tower legs
       const legGeo = new THREE.BoxGeometry(2.4, 75, 2.4);
@@ -782,7 +801,7 @@ class RaceTrack {
         roughness: 0.35,
         metalness: 0.8,
         emissive: emissive,
-        emissiveIntensity: 0.15 + Math.random() * 0.4
+        emissiveIntensity: 0.04 + Math.random() * 0.12 // faint glow; reads as lit glass, not a light panel
       });
 
       const bMesh = new THREE.Mesh(bGeo, bMat);
@@ -822,7 +841,7 @@ class RaceTrack {
       });
       const board = new THREE.Mesh(boardGeo, boardMat);
       board.position.copy(pt).add(up.clone().multiplyScalar(12.0));
-      board.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+      alignAlong(board.quaternion, tangent);
       this.group.add(board);
     });
   }
@@ -833,7 +852,7 @@ class RaceTrack {
 
     const gantry = new THREE.Group();
     gantry.position.copy(startPt);
-    gantry.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+    alignAlong(gantry.quaternion, tangent);
 
     const pillarGeo = new THREE.BoxGeometry(1.0, 9.5, 1.0);
     const pL = new THREE.Mesh(pillarGeo, this.materials.guardrail);
@@ -1037,6 +1056,8 @@ class RaceTrack {
     cctx.fillRect(0, 128, 128, 128);
 
     const curbTex = new THREE.CanvasTexture(curbCanvas);
+    curbTex.colorSpace = THREE.SRGBColorSpace;
+    curbTex.anisotropy = 8; // keeps markings sharp at grazing angles (clamped to the GPU maximum)
     curbTex.wrapS = THREE.RepeatWrapping;
     curbTex.wrapT = THREE.RepeatWrapping;
     curbTex.repeat.set(1, 1);
@@ -1211,7 +1232,7 @@ class RaceTrack {
       this.group.add(poleMesh, armMesh, lamp);
       this.streetlightLamps.push(lamp);
 
-      const spot = new THREE.SpotLight(lampColor, spotIntensity, 45, Math.PI * 0.28, 0.4, 1.2);
+      const spot = new THREE.SpotLight(lampColor, spotIntensity * STREETLIGHT_CANDELA, 50, Math.PI * 0.28, 0.4, 2);
       spot.position.copy(lamp.position);
       spot.target.position.copy(pt);
       this.group.add(spot.target);
@@ -1232,7 +1253,7 @@ class RaceTrack {
     if (this.streetlightSpots) {
       this.streetlightSpots.forEach(s => {
         s.visible = active && !this.lowPowerLighting;
-        s.intensity = active ? intensity : 0.0;
+        s.intensity = active ? intensity * STREETLIGHT_CANDELA : 0.0;
       });
     }
     if (this.streetlightLamps) {

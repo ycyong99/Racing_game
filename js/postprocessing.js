@@ -1,6 +1,8 @@
 /**
  * Antigravity Apex - Cinematic Post-Processing Pipeline
- * ACES Filmic Tone Mapping, Unreal Bloom, Dynamic Speed Radial Blur, and Fallback Renderer.
+ * Linear HDR render with MSAA -> Unreal Bloom -> radial speed blur -> OutputPass (tone mapping + sRGB).
+ * When disabled (Medium / Mobile quality) the renderer draws straight to the screen and applies
+ * tone mapping itself.
  */
 
 class PostProcessingManager {
@@ -30,8 +32,14 @@ class PostProcessingManager {
       const width = window.innerWidth;
       const height = window.innerHeight;
 
-      // 1. Create Effect Composer
-      this.composer = new THREE.EffectComposer(this.renderer);
+      // 1. Create Effect Composer: half-float HDR buffers with 4x MSAA. The renderer's own
+      //    antialias flag does not apply to the composer's off-screen buffers.
+      const pr = this.renderer.getPixelRatio();
+      const target = new THREE.WebGLRenderTarget(width * pr, height * pr, {
+        type: THREE.HalfFloatType,
+        samples: 4
+      });
+      this.composer = new THREE.EffectComposer(this.renderer, target);
 
       // 2. Base Render Pass
       const renderPass = new THREE.RenderPass(this.scene, this.camera);
@@ -50,6 +58,9 @@ class PostProcessingManager {
 
       // 4. Custom Radial Speed Blur Shader Pass
       this.initSpeedBlurPass();
+
+      // 5. Output: tone mapping + sRGB conversion (the scene is rendered in linear HDR)
+      this.composer.addPass(new THREE.OutputPass());
 
       this.isSupported = true;
     } catch (e) {
@@ -103,7 +114,6 @@ class PostProcessingManager {
     };
 
     this.speedBlurPass = new THREE.ShaderPass(SpeedBlurShader);
-    this.speedBlurPass.renderToScreen = true;
     this.composer.addPass(this.speedBlurPass);
   }
 
@@ -151,20 +161,22 @@ class PostProcessingManager {
     }
   }
 
+  // Bloom thresholds are in linear HDR units: sunlit white paint reaches ~3 at noon, so the
+  // threshold sits above that by day and only lamps, lenses and neon (emissive) glow
   setTimeOfDay(time) {
     if (!this.bloomPass) return;
     if (time === 'noon' || time === 'daylight') {
-      this.bloomPass.threshold = 1.25;
-      this.bloomPass.strength = 0.32;
-      this.bloomPass.radius = 0.28;
+      this.bloomPass.threshold = 3.2;
+      this.bloomPass.strength = 0.35;
+      this.bloomPass.radius = 0.3;
     } else if (time === 'dusk' || time === 'sunset') {
-      this.bloomPass.threshold = 1.15;
+      this.bloomPass.threshold = 2.4;
       this.bloomPass.strength = 0.45;
       this.bloomPass.radius = 0.35;
     } else if (time === 'night' || time === 'rain' || time === 'cyber') {
-      this.bloomPass.threshold = 0.95;
-      this.bloomPass.strength = 0.65;
-      this.bloomPass.radius = 0.38;
+      this.bloomPass.threshold = 1.0;
+      this.bloomPass.strength = 0.45;
+      this.bloomPass.radius = 0.3;
     }
   }
 

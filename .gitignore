@@ -1,0 +1,3 @@
+# Raw source files for 3D models (Blender files and full-size textures, ~130 MB).
+# Only the converted, compressed models under assets/ are published.
+references/

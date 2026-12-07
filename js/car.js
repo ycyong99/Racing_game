@@ -66,6 +66,7 @@ class CarModel {
       }
     }
     const carbonTex = new THREE.CanvasTexture(carbonCanvas);
+    carbonTex.colorSpace = THREE.SRGBColorSpace;
     carbonTex.wrapS = THREE.RepeatWrapping;
     carbonTex.wrapT = THREE.RepeatWrapping;
     carbonTex.repeat.set(12, 12);
@@ -86,6 +87,7 @@ class CarModel {
       tctx.stroke();
     }
     const tireTex = new THREE.CanvasTexture(tireCanvas);
+    tireTex.colorSpace = THREE.SRGBColorSpace;
     tireTex.wrapS = THREE.RepeatWrapping;
     tireTex.wrapT = THREE.RepeatWrapping;
     tireTex.repeat.set(1, 4);
@@ -430,7 +432,7 @@ class CarModel {
 
     // Three.js Real Spotlights casting onto the road (Player car only)
     if (this.isPlayer) {
-      this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 4.0, 75, Math.PI * 0.18, 0.3, 1.2);
+      this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 600, 120, Math.PI * 0.18, 0.3, 2); // candela, physical falloff
       this.leftHeadlightSpot.position.set(-0.65, 0.46, 2.1);
       const targetL = new THREE.Object3D();
       targetL.position.set(-0.5, 0, 30);
@@ -438,33 +440,15 @@ class CarModel {
       this.leftHeadlightSpot.target = targetL;
       this.chassisGroup.add(this.leftHeadlightSpot);
 
-      this.rightHeadlightSpot = new THREE.SpotLight(0xffffff, 4.0, 75, Math.PI * 0.18, 0.3, 1.2);
+      this.rightHeadlightSpot = new THREE.SpotLight(0xffffff, 600, 120, Math.PI * 0.18, 0.3, 2);
       this.rightHeadlightSpot.position.set(0.65, 0.46, 2.1);
       const targetR = new THREE.Object3D();
       targetR.position.set(0.5, 0, 30);
       this.chassisGroup.add(targetR);
       this.rightHeadlightSpot.target = targetR;
       this.chassisGroup.add(this.rightHeadlightSpot);
-
-      // Volumetric light cones
-      const coneGeo = new THREE.ConeGeometry(3.5, 30, 16, 1, true);
-      coneGeo.rotateX(-Math.PI * 0.5);
-      coneGeo.translate(0, 0, 15);
-      const coneMat = new THREE.MeshBasicMaterial({
-        color: 0x99ddff,
-        transparent: true,
-        opacity: 0.1,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide
-      });
-
-      const coneMeshL = new THREE.Mesh(coneGeo, coneMat);
-      coneMeshL.position.set(-0.65, 0.46, 2.1);
-      const coneMeshR = new THREE.Mesh(coneGeo, coneMat);
-      coneMeshR.position.set(0.65, 0.46, 2.1);
-      this.volumetricCones.push(coneMeshL, coneMeshR);
-      this.chassisGroup.add(coneMeshL, coneMeshR);
+      // (The old fake "volumetric" beam cones are gone: under physical lighting they read as a glass
+      //  bubble in front of the car, and the real spotlights now light the road convincingly.)
     }
 
     // Rear Edge-to-Edge LED Lightbar Taillight
@@ -482,13 +466,13 @@ class CarModel {
       if (isNight) {
         this.leftHeadlightSpot.visible = true;
         this.rightHeadlightSpot.visible = true;
-        this.leftHeadlightSpot.intensity = 8.0;
-        this.rightHeadlightSpot.intensity = 8.0;
+        this.leftHeadlightSpot.intensity = 1200;
+        this.rightHeadlightSpot.intensity = 1200;
       } else if (isDusk) {
         this.leftHeadlightSpot.visible = true;
         this.rightHeadlightSpot.visible = true;
-        this.leftHeadlightSpot.intensity = 4.0;
-        this.rightHeadlightSpot.intensity = 4.0;
+        this.leftHeadlightSpot.intensity = 600;
+        this.rightHeadlightSpot.intensity = 600;
       } else {
         // Noon (midday): Headlight spotlights off
         this.leftHeadlightSpot.visible = false;
@@ -496,11 +480,6 @@ class CarModel {
         this.leftHeadlightSpot.intensity = 0.0;
         this.rightHeadlightSpot.intensity = 0.0;
       }
-    }
-    if (this.volumetricCones) {
-      this.volumetricCones.forEach(c => {
-        c.visible = (isNight || isDusk);
-      });
     }
     if (this.materials.headlightLens) {
       this.materials.headlightLens.emissiveIntensity = isNight ? 4.5 : (isDusk ? 3.0 : 1.2);
