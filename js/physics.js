@@ -65,6 +65,13 @@ class VehiclePhysics {
     // Brakes
     this.brakeDiscHeat = 0; // 0 to 1 (for red glow)
 
+    // Camera / effects feedback (read by the chase camera, tyre smoke and skid marks)
+    this.longAccel = 0;      // m/s^2, + accelerating, - braking
+    this.lateralAccel = 0;   // m/s^2, sign follows the yaw rate
+    this.kerbRumble = 0;     // 0-1 while a wheel rides the kerb
+    this.impactShake = 0;    // 0-1 decaying jolt after a barrier hit
+    this.wheelSlip = 0;      // 0-1 how hard the tyres are sliding
+
     // Wheel visual rotations
     this.wheelRotationSpeed = 0;
     this.wheelSpinAngle = 0;
@@ -96,6 +103,11 @@ class VehiclePhysics {
     this.rollAngle = 0;
     this.groundNormal = null; // picked up from the road on the next step
     this.brakeDiscHeat = 0;
+    this.longAccel = 0;
+    this.lateralAccel = 0;
+    this.kerbRumble = 0;
+    this.impactShake = 0;
+    this.wheelSlip = 0;
     if (!keepRaceProgress) {
       this.driftScore = 0;
       this.nosAmount = this.nosCapacity;
@@ -216,6 +228,7 @@ class VehiclePhysics {
     const brakeDirection = Math.sign(forwardSpeed) || 1;
     const netLongitudinalForce = driveForce - (brakeForce * brakeDirection) - aeroDrag - rollingResistance;
     const longAccel = netLongitudinalForce / this.mass;
+    this.longAccel += (longAccel - this.longAccel) * Math.min(1.0, dt * 6);
 
     // 5. Lateral Dynamics & Yaw Steering
     // Ackerman steering yaw calculation:
@@ -274,6 +287,12 @@ class VehiclePhysics {
 
     // Apply lateral tire friction / cornering grip (removes sideways slide unless drifting)
     const currentLateralSpd = this.velocity.dot(this.right);
+    this.lateralAccel += (this.angularVelocityY * speed - this.lateralAccel) * Math.min(1.0, dt * 6);
+    // Tyre slip: sideways slide, handbrake drifts and hard braking all scrub rubber
+    const slideSlip = Math.min(1, Math.abs(currentLateralSpd) / 6);
+    const brakeSlip = (input.brake > 0.6 && Math.abs(this.speedKmh) > 60) ? 0.55 : 0;
+    const targetSlip = Math.max(slideSlip, this.isDrifting ? 0.85 : 0, brakeSlip);
+    this.wheelSlip += (targetSlip - this.wheelSlip) * Math.min(1.0, dt * 8);
     // Grip values are tuned per 60 Hz frame; scale by dt so handling is identical at any frame rate
     const lateralGrip = Math.pow(this.isDrifting ? 0.94 : 0.80, dt * 60);
     this.velocity.sub(this.right.clone().multiplyScalar(currentLateralSpd * (1.0 - lateralGrip)));
@@ -370,6 +389,14 @@ class VehiclePhysics {
     const roadHalfWidth = trackInfo.roadWidth * 0.5;
     // Guardrail sits 1.8 m outside the road edge (see RaceTrack.buildCurbsAndBarriers); car half-width ~1.1 m
     const barrierLimit = roadHalfWidth + 1.8 - 1.1;
+    this.distFromCenter = distFromCenter;
+    // A wheel is on the kerb (road edge to 1.4 m beyond) once the body centre is ~0.9 m from the edge
+    if (!postCollision) {
+      const onKerb = Math.abs(distFromCenter) > roadHalfWidth - 0.9 && Math.abs(distFromCenter) < roadHalfWidth + 1.2;
+      const rumbleTarget = onKerb ? Math.min(1, Math.abs(this.speedKmh) / 120) : 0;
+      this.kerbRumble += (rumbleTarget - this.kerbRumble) * Math.min(1.0, dt * 12);
+      this.impactShake = Math.max(0, this.impactShake - dt * 2.2);
+    }
 
     if (Math.abs(distFromCenter) > barrierLimit) {
       // Impact with barrier
@@ -397,6 +424,7 @@ class VehiclePhysics {
 
         // Trigger collision audio & sparks
         if (!postCollision) {
+          this.impactShake = Math.max(this.impactShake, Math.min(1.0, Math.abs(impactVelocity) / 10));
           if (window.Sound && Math.abs(impactVelocity) > 2.0) {
             window.Sound.playCollisionSound(Math.min(1.0, Math.abs(impactVelocity) / 12));
           }

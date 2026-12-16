@@ -943,8 +943,14 @@ html, body {
 /* Track Selection Grid */
 .track-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 14px;
+}
+
+@media (max-width: 1180px) {
+  .track-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 @media (max-width: 768px) {
@@ -1005,6 +1011,11 @@ html, body {
 .track-badge.city {
   background: rgba(180, 0, 255, 0.22);
   color: #d866ff;
+}
+
+.track-badge.street {
+  background: rgba(255, 40, 80, 0.22);
+  color: #ff5c7a;
 }
 
 .track-length {
@@ -1107,6 +1118,80 @@ html, body {
 }
 
 /* Grid Size Competitors Selector */
+/* Car picker (Race Setup) */
+.car-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 1180px) {
+  .car-pick-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .car-pick-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.car-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 12px 8px;
+  cursor: pointer;
+  transition: all 0.22s ease;
+  text-align: center;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+}
+
+.car-card:hover {
+  border-color: rgba(0, 255, 204, 0.6);
+  background: rgba(0, 255, 204, 0.06);
+  transform: translateY(-2px);
+}
+
+.car-card.selected {
+  border-color: #00ffcc;
+  background: linear-gradient(180deg, rgba(0, 255, 204, 0.18) 0%, rgba(0, 255, 204, 0.03) 100%);
+  box-shadow: 0 0 18px rgba(0, 255, 204, 0.35);
+}
+
+.car-card-name {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #00ffcc;
+}
+
+.car-card-sub {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.car-paint-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.car-paint-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
 .grid-size-btn-group {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

@@ -4,7 +4,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Web%20%2F%20HTML5%20%2F%20WebGL-green)](#)
 [![Tech Stack](https://img.shields.io/badge/Built%20With-Three.js%20%2F%20Web%20Audio%20API-orange)](#)
 
-> **Antigravity Apex** is a photorealistic, browser-based 3D supercar racing simulator built from scratch to showcase the engineering and creative capabilities of **Google Antigravity**. Built entirely with pure WebGL, Three.js, and procedural Web Audio API synthesis, it features 3 world-class circuits, dynamic times of day, smart multi-car AI pack racing, high-fidelity vehicle physics with automatic reverse, and cockpit telemetry.
+> **Antigravity Apex** is a photorealistic, browser-based 3D supercar racing simulator built from scratch to showcase the engineering and creative capabilities of **Google Antigravity**. Built entirely with pure WebGL, Three.js, and procedural Web Audio API synthesis, it features 4 world-class circuits, dynamic times of day, smart multi-car AI pack racing, high-fidelity vehicle physics with automatic reverse, and cockpit telemetry.
 
 ---
 
@@ -66,7 +66,7 @@ Hold the phone sideways like a steering wheel. Choose a mode in **SETUP → Phon
 | **Circuit & Time Menu** | <kbd>T</kbd> | - | Top CIRCUIT & TIME Button |
 | **Drift / Handbrake** | <kbd>SPACE</kbd> | <kbd>A</kbd> / <kbd>Cross</kbd> | HANDBRAKE Button |
 | **Nitrous Oxide (NOS)** | <kbd>L-SHIFT</kbd> or <kbd>N</kbd> | <kbd>X</kbd> / <kbd>Square</kbd> | NITRO Button |
-| **Cycle Camera (5 Angles)**| <kbd>C</kbd> | <kbd>Y</kbd> / <kbd>Triangle</kbd> | Top CAM Button |
+| **Cycle Camera (6 Angles)**| <kbd>C</kbd> | <kbd>Y</kbd> / <kbd>Triangle</kbd> | Top CAM Button |
 | **Mute / Unmute Audio** | <kbd>M</kbd> | - | Top AUDIO Button / Drawer |
 | **Emergency Track Reset** | <kbd>R</kbd> | <kbd>Back / View</kbd> | UI Reset |
 | **Race Settings** | <kbd>ESC</kbd> or <kbd>TAB</kbd> | <kbd>Start / Menu</kbd> | Top SETUP Button |
@@ -75,9 +75,9 @@ Hold the phone sideways like a steering wheel. Choose a mode in **SETUP → Phon
 
 ---
 
-## 🏁 3 World-Class Race Circuits
+## 🏁 4 World-Class Race Circuits
 
-Antigravity Apex features 3 completely distinct procedural circuits with custom road geometry, elevation changes, and themed scenic landmarks:
+Antigravity Apex features 4 completely distinct procedural circuits with custom road geometry, elevation changes, and themed scenic landmarks:
 
 1. **🏔️ Alpine Apex GP (2.5 KM)**
    * Grand Prix circuit featuring high-speed straights, sweeping banked curves, 36m mountain elevation climb, instanced 3D pine forests, grass/rock/snow slope-blended terrain, an illuminated mountain tunnel, and distant snow-capped Alpine peaks.
@@ -85,6 +85,8 @@ Antigravity Apex features 3 completely distinct procedural circuits with custom 
    * Technical mountain drift pass carving through stratified red sandstone cliffs, scanned boulders and canyon outcrops, scrub bushes and dry grass, rapid downhill S-curves, and distant flat-topped desert mesas.
 3. **🌃 Neo Tokyo Expressway (3.2 KM)**
    * High-speed urban coastal highway featuring a 700m flat-out straight, detailed X-braced dual-pylon suspension bridge with vertical hangers and necklace lights over rippling Tokyo Bay water, concrete box-girder viaducts, varied architectural skyscraper towers with lit night windows and rooftop details (LED parapet crowns, helipads, HVAC, spires), and a 360° distant skyline with Mt. Fuji on the horizon.
+4. **🌉 Marina Bay Street Circuit (4.8 KM)**
+   * Walled-in street circuit modelled on Singapore's Grand Prix layout (traced from real circuit data): 90-degree city corners, catch fences the whole lap, an arched river bridge and the Fullerton-style hairpin, Marina Bay and the Singapore River, a three-tower hotel with a sky deck, a giant observation wheel, twin spiky theatre domes, a floating grandstand, garden "supertrees", pit building and grandstands, rain trees and a dense city skyline. Floodlit for night racing.
 
 ---
 
@@ -160,18 +162,26 @@ Change it in **SETUP → Graphics Fidelity**.
 * **Instanced Foliage & Trackside Furniture**: GPU-instanced 3D pine trees, bushes, grass clumps, and scanned boulders with automatic near/far LOD partitioning, plus corrugated W-beam Armco barriers, concrete New Jersey parapets, curved-top FIA catch fences, 150m/100m/50m braking markers, and chevron turn signs.
 * **360° Horizons & Aerial Haze**: Mountain ranges, desert mesas, and distant Tokyo skyline + Mt. Fuji backdrops that dissolve smoothly into each HDR sky's horizon haze colour.
 
+### 💨 Camera & Sense of Speed
+* **Low chase camera** (default): sits low and close behind the car, swings toward the direction of travel so drifts show the car's flank, leans into corners, widens its field of view with speed and NOS, drops back under acceleration and closes in under braking, and buzzes smoothly with speed, kerbs and impacts. The classic high camera is still there as **Far Chase**.
+* **Edge speed blur** from ~110 km/h (sharp centre, streaked edges), **wind streaks** at high speed, pooled **tyre smoke** and **skid marks** that stay on the road.
+* **Roadside detail** that streams past: utility poles with sagging power lines, trackside billboards (invented brands) and floodlight towers.
+
 ### 🚗 Cars
-Pick your car in **SETUP → Car**; any paint colour applies to it. Rivals alternate the two detailed
+Pick your car in **SETUP → Car**; any paint colour applies to it. Rivals rotate through the detailed
 models in their own colours.
 
 | Car | Based on | Desktop / phone detail |
 | :--- | :--- | :--- |
 | **GT Coupe** (default) | Porsche 911 Carrera 4S model by Karol Miklas (CC BY-SA 4.0) | 163k / 35k triangles |
 | **Touring Classic** | BMW M3 E30 model by Martin Trafas (CC BY 4.0) | 114k / 34k triangles |
+| **Sport Roadster** | Honda S2000 Ultimate Edition model by RPMRender (Sketchfab Standard) | ~150k / 32k triangles |
+| **Rotary Coupe** | Mazda RX-7 Tuned model by Naudaff3D (Sketchfab Standard) | ~150k / 32k triangles |
+| **Twin-Turbo GT** | Nissan R34 model by vecarz (CC BY-NC 4.0, non-commercial) | ~150k / 32k triangles |
 | **Apex Concept** | The original procedural hypercar | — |
 
 The models are de-badged, simplified, and given steerable, spinning wheels by `tools/process_car.py`
-(run in Blender). Ultra/High use the detailed versions; Medium/Mobile the light ones. Credits for the skies and libraries are in [CREDITS.md](CREDITS.md).
+(run in Blender). Ultra/High use the detailed versions; Medium/Mobile the light ones. Credits for the cars, skies, circuit data and libraries are in [CREDITS.md](CREDITS.md).
 
 ---
 
@@ -206,10 +216,12 @@ Racing_game/
     ├── physics.js        # Vehicle physics engine, suspension roll, Pacejka drift friction
     ├── car.js            # Car models: glTF loading, paint, wheels, lights; procedural concept car
     ├── scenery.js        # Stage 3 PBR road/terrain shaders, LOD asset cache, instanced plants, city & horizons
-    ├── track.js          # Procedural 3D circuits (Alpine, Canyon, Tokyo Expressway)
+    ├── track.js          # Procedural 3D circuits (Alpine, Canyon, Tokyo Expressway, Marina Bay)
+    ├── marinabay.js      # Marina Bay street circuit: water, landmarks, city blocks, trees, pits
     ├── ai.js             # Autonomous AI rival racers with pack overtaking
     ├── environment.js    # HDR sky lighting & reflections, sun from the sky image, fog, weather
-    ├── postprocessing.js # HDR pipeline: MSAA, bloom, speed blur, Neutral tone mapping
+    ├── speedfx.js        # Tyre smoke, skid marks and wind streaks (pooled, allocation-free)
+    ├── postprocessing.js # HDR pipeline: MSAA, bloom, edge speed blur, Neutral tone mapping
     └── hud.js            # Real-time dashboard telemetry, mini-map, lap timing
 ```
 

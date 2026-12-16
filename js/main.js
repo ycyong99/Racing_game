@@ -40,8 +40,10 @@ class GameEngine {
     // 3: Bumper
     // 4: Drone / Cinematic
     this.cameraMode = 0;
-    this.cameraModesCount = 5;
-    this.cameraModeNames = ["CHASE CAM", "COCKPIT CAM", "HOOD CAM", "BUMPER CAM", "DRONE CAM"];
+    this.cameraModesCount = 6;
+    this.cameraModeNames = ["CHASE CAM", "COCKPIT CAM", "HOOD CAM", "BUMPER CAM", "DRONE CAM", "FAR CHASE CAM"];
+    // Low chase rig state (mode 0): smoothed yaw, distance, FOV, roll and car-relative offset
+    this.chaseRig = { yaw: null, dist: 5.6, fov: 62, roll: 0, time: 0, offset: new THREE.Vector3() };
 
     // Camera Spring State
     this.cameraTargetPos = new THREE.Vector3();
@@ -58,7 +60,7 @@ class GameEngine {
     this.graphicsQuality = 'ultra'; // 'ultra' | 'high' | 'medium'
 
     // Circuit & Time of Day selection
-    this.currentTrackId = 'alpine'; // 'alpine' | 'canyon' | 'city'
+    this.currentTrackId = 'alpine'; // 'alpine' | 'canyon' | 'city' | 'singapore'
     this.currentTimeOfDay = 'noon'; // 'noon' | 'dusk' | 'night'
   }
 
@@ -66,7 +68,7 @@ class GameEngine {
     // 0. Load persistent preferences
     try {
       const savedTrack = localStorage.getItem('antigravity_track_id');
-      if (savedTrack && ['alpine', 'canyon', 'city'].includes(savedTrack)) {
+      if (savedTrack && ['alpine', 'canyon', 'city', 'singapore'].includes(savedTrack)) {
         this.currentTrackId = savedTrack;
       }
       const savedTime = localStorage.getItem('antigravity_time_of_day');
@@ -139,6 +141,10 @@ class GameEngine {
       this.playerCar.setHeadlightsMode(this.currentTimeOfDay);
     }
 
+    // Tyre smoke, skid marks and wind streaks
+    this.speedFx = new SpeedEffects({ scene: this.scene, quality: this.graphicsQuality || 'ultra' });
+    this.speedFx.setTimeOfDay(this.currentTimeOfDay);
+
     // 6. Build Cinematic Post-Processing
     this.postprocessing = new PostProcessingManager({
       renderer: this.renderer,
@@ -166,15 +172,9 @@ class GameEngine {
     // 10. Start Loop
     this.isRunning = true;
 
-    // Show Circuit & Time selection modal on launch so player chooses track & time
-    try {
-      const welcomed = sessionStorage.getItem('antigravity_race_setup_seen');
-      if (!welcomed) {
-        const trackModal = document.getElementById('race-select-modal');
-        if (trackModal) trackModal.classList.add('active');
-        sessionStorage.setItem('antigravity_race_setup_seen', 'true');
-      }
-    } catch (e) {}
+    // Every new game opens on the Race Setup screen (car, track, time, grid size); the start
+    // lights hold until the player presses START RACE
+    this.openRaceSetup();
 
     this.startCountdown();
     this.initPerfBenchmarkMode();
@@ -187,7 +187,7 @@ class GameEngine {
     if (params.get('perf') !== '1') return;
 
     const trk = params.get('track');
-    if (trk && ['alpine', 'canyon', 'city'].includes(trk) && trk !== this.currentTrackId) {
+    if (trk && ['alpine', 'canyon', 'city', 'singapore'].includes(trk) && trk !== this.currentTrackId) {
       this.loadTrack(trk);
     }
     const q = params.get('quality');
@@ -428,6 +428,8 @@ class GameEngine {
   resetPlayerToGrid() {
     const start = this.track.getStartPose();
     this.playerPhysics.reset(start.position.clone().add(new THREE.Vector3(0, 0.52, 0)), start.angle);
+    if (this.speedFx) this.speedFx.reset();
+    this.chaseRig.yaw = null;
   }
 
   bindPhoneControls() {
@@ -531,6 +533,14 @@ class GameEngine {
     navigator.wakeLock.request('screen').then(lock => { this.wakeLock = lock; }).catch(() => {});
   }
 
+  openRaceSetup() {
+    const finishModal = document.getElementById('finish-modal');
+    if (finishModal) finishModal.classList.remove('active');
+    const trackModal = document.getElementById('race-select-modal');
+    if (trackModal) trackModal.classList.add('active');
+    if (this.syncCarModelUI) this.syncCarModelUI();
+  }
+
   isRaceSelectOpen() {
     const trackModal = document.getElementById('race-select-modal');
     return !!(trackModal && trackModal.classList.contains('active'));
@@ -585,6 +595,11 @@ class GameEngine {
       return;
     }
 
+    if (this.cameraMode === 0) {
+      this.updateChaseRig(dt, speedRatio);
+      return;
+    }
+
     // Compute base camera position depending on mode
     let offset = new THREE.Vector3();
     let lookOffset = new THREE.Vector3();
@@ -592,7 +607,7 @@ class GameEngine {
     let smoothSpeed = 12.0;
 
     switch (this.cameraMode) {
-      case 0: // Chase Cam (Dynamic spring arm)
+      case 5: // Far chase (the classic high spring arm)
         const chaseDist = 6.8 + speedRatio * 2.8;
         const chaseHeight = 2.4 - speedRatio * 0.4;
         offset = forward.clone().multiplyScalar(-chaseDist).add(up.clone().multiplyScalar(chaseHeight));
@@ -629,7 +644,82 @@ class GameEngine {
     this.cameraCurrentLook.lerp(this.cameraLookTarget, Math.min(1.0, dt * (smoothSpeed * 1.2)));
 
     this.camera.position.copy(this.cameraCurrentPos);
+    this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.cameraCurrentLook);
+    this.chaseRig.yaw = null; // re-seed the low chase rig next time it is selected
+  }
+
+  // Low, close chase camera in the style of modern street racers:
+  // - swings round toward the direction of travel, so a drift shows the car's flank
+  // - leans into corners, widens its FOV with speed and NOS
+  // - drops back under acceleration and closes in under braking
+  // - smooth (not random) road buzz that grows with speed, kerb rumble and barrier jolts
+  updateChaseRig(dt, speedRatio) {
+    const p = this.playerPhysics;
+    const rig = this.chaseRig;
+    rig.time += dt;
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    const carYaw = Math.atan2(p.forward.x, p.forward.z);
+    const speedMs = Math.hypot(p.velocity.x, p.velocity.z);
+    let targetYaw = carYaw;
+    if (speedMs > 4 && p.velocity.dot(p.forward) > 0) {
+      const velYaw = Math.atan2(p.velocity.x, p.velocity.z);
+      // Look along the slide: up to ~26 degrees off the car's nose
+      targetYaw = carYaw + clamp(wrap(velYaw - carYaw), -0.6, 0.6) * 0.75;
+    }
+    const firstFrame = rig.yaw === null;
+    if (firstFrame) rig.yaw = targetYaw;
+    const kYaw = 1 - Math.exp(-dt * (4.5 + speedRatio * 3.0));
+    rig.yaw += wrap(targetYaw - rig.yaw) * kYaw;
+    // Never let the car swing too far out of frame
+    rig.yaw = carYaw + clamp(wrap(rig.yaw - carYaw), -0.7, 0.7);
+
+    // Distance: speed pulls back a little, throttle stretches the gap, braking closes it
+    const accelTerm = clamp(p.longAccel || 0, -14, 10) * 0.045;
+    const targetDist = 5.35 + speedRatio * 0.95 + accelTerm + (p.isNosActive ? 0.45 : 0);
+    rig.dist += (targetDist - rig.dist) * (1 - Math.exp(-dt * 3.0));
+    const height = 1.5 - speedRatio * 0.18;
+
+    // Follow the road's slope so hills don't push the car out of frame
+    const slope = clamp(p.forward.y, -0.35, 0.35);
+    const dirX = Math.sin(rig.yaw), dirZ = Math.cos(rig.yaw);
+    const targetOffset = new THREE.Vector3(-dirX * rig.dist, height - slope * rig.dist, -dirZ * rig.dist);
+    if (firstFrame) rig.offset.copy(targetOffset);
+    // Smooth in car-relative space: no positional lag that grows with speed
+    rig.offset.lerp(targetOffset, 1 - Math.exp(-dt * 10));
+
+    // Road buzz: summed sines (smooth), scaled by speed squared, plus kerb rumble and impacts
+    const t = rig.time;
+    const buzz = speedRatio * speedRatio * 0.022 + (p.kerbRumble || 0) * 0.045 + (p.impactShake || 0) * 0.22;
+    const shakeY = (Math.sin(t * 31.0) * 0.6 + Math.sin(t * 47.3 + 1.3) * 0.4) * buzz;
+    const shakeX = (Math.sin(t * 23.7 + 0.7) * 0.6 + Math.sin(t * 39.1 + 2.1) * 0.4) * buzz;
+
+    const camRight = new THREE.Vector3(-dirZ, 0, dirX); // right of the view direction (dir x up)
+    const pos = p.position.clone().add(rig.offset)
+      .addScaledVector(camRight, shakeX)
+      .add(new THREE.Vector3(0, shakeY, 0));
+    const look = p.position.clone()
+      .add(new THREE.Vector3(dirX * 7.0, 0.95 + slope * 7.0, dirZ * 7.0));
+
+    // FOV: 62 standing, ~83 flat out, NOS kicks it wider
+    const fovTarget = 62 + Math.pow(speedRatio, 1.2) * 21 + (p.isNosActive ? 9 : 0);
+    rig.fov += (fovTarget - rig.fov) * (1 - Math.exp(-dt * (p.isNosActive ? 4.0 : 2.5)));
+    this.camera.fov = rig.fov;
+    this.camera.updateProjectionMatrix();
+
+    // Lean into the corner (a few degrees), plus a touch of roll from the buzz
+    const rollTarget = clamp((p.lateralAccel || 0) * 0.0045, -0.055, 0.055);
+    rig.roll += (rollTarget - rig.roll) * (1 - Math.exp(-dt * 4.0));
+    const roll = rig.roll + shakeX * 0.15;
+    this.camera.position.copy(pos);
+    this.camera.up.set(0, 1, 0).addScaledVector(camRight, -Math.sin(roll)).normalize();
+    this.camera.lookAt(look);
+
+    // Keep the spring state in sync so other modes pick up from here without a jump
+    this.cameraCurrentPos.copy(pos);
+    this.cameraCurrentLook.copy(look);
   }
 
   toggleCamera() {
@@ -713,6 +803,8 @@ class GameEngine {
 
     const btnRestart = document.getElementById('btn-restart');
     if (btnRestart) btnRestart.addEventListener('click', () => this.restartRace());
+    const btnNewSetup = document.getElementById('btn-new-race-setup');
+    if (btnNewSetup) btnNewSetup.addEventListener('click', () => this.openRaceSetup());
 
     // The screen wake lock is dropped whenever the app is hidden; take it again on return
     document.addEventListener('visibilitychange', () => {
@@ -742,7 +834,8 @@ class GameEngine {
         this.playerCar.setModel(id);
         try { localStorage.setItem('apex_car_model', id); } catch (e) {}
         this.syncCarModelUI();
-        if (this.hud) this.hud.showToast(`CAR: ${btn.textContent.toUpperCase()}`);
+        const label = btn.getAttribute('data-label') || btn.textContent.trim();
+        if (this.hud) this.hud.showToast(`CAR: ${label.toUpperCase()}`);
       });
     });
     this.syncCarModelUI();
@@ -751,9 +844,10 @@ class GameEngine {
     const paintSwatches = document.querySelectorAll('.paint-swatch');
     paintSwatches.forEach(swatch => {
       swatch.addEventListener('click', () => {
-        paintSwatches.forEach(s => s.classList.remove('selected'));
-        swatch.classList.add('selected');
-        const colorHex = parseInt(swatch.getAttribute('data-color'), 16);
+        // Race Setup and Settings both have swatches: keep them in step
+        const col = swatch.getAttribute('data-color');
+        paintSwatches.forEach(s => s.classList.toggle('selected', s.getAttribute('data-color') === col));
+        const colorHex = parseInt(col, 16);
         this.playerCar.setPaintColor(colorHex);
       });
     });
@@ -807,7 +901,10 @@ class GameEngine {
     const btnStartRace = document.getElementById('btn-start-selected-race');
 
     const toggleTrackModal = () => {
-      if (trackModal) trackModal.classList.toggle('active');
+      if (!trackModal) return;
+      trackModal.classList.toggle('active');
+      // Closed after a finished race without pressing START: begin a new race anyway
+      if (!trackModal.classList.contains('active') && this.raceState.status === 'FINISHED') this.restartRace();
     };
 
     if (btnOpenTrack) btnOpenTrack.addEventListener('click', toggleTrackModal);
@@ -946,6 +1043,7 @@ class GameEngine {
     if (this.postprocessing && this.postprocessing.setTimeOfDay) {
       this.postprocessing.setTimeOfDay(time);
     }
+    if (this.speedFx) this.speedFx.setTimeOfDay(time);
 
     this.syncTrackAndTimeUI();
 
@@ -1177,19 +1275,26 @@ class GameEngine {
     // 7. Update Environment & Dynamic Weather Particles
     if (this.environment) {
       this.environment.update(dt, this.camera.position, this.playerPhysics.position);
-      // Emit tire smoke if drifting
-      if (this.playerPhysics.isDrifting) {
-        this.environment.emitTireSmoke(this.playerPhysics.position, true, this.environment.isRaining);
-      }
     }
 
     // 8. Update Camera & Post-Processing
     this.updateCamera(dt);
+    if (this.speedFx) {
+      const pxScale = (window.innerHeight * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) * 0.5));
+      this.speedFx.update(dt, {
+        physics: this.playerPhysics,
+        track: this.track,
+        camera: this.camera,
+        cameraMode: this.cameraMode,
+        isWet: !!(this.environment && this.environment.isRaining),
+        pxScale
+      });
+    }
     if (this.track && this.track.update) {
       this.track.update(this.camera.position);
     }
     if (this.postprocessing) {
-      this.postprocessing.update(this.playerPhysics.speedKmh, this.playerPhysics.isNosActive);
+      this.postprocessing.update(this.playerPhysics.speedKmh, this.playerPhysics.isNosActive, this.cameraMode >= 1 && this.cameraMode <= 3);
     }
 
     // 9. Update HUD & Telemetry

@@ -4,7 +4,50 @@
  * 1. Alpine Apex GP (Grand Prix circuit with elevation & mountain tunnel)
  * 2. Akina Canyon Touge (Technical mountain touge with switchbacks & red rock cliffs)
  * 3. Neo Tokyo Expressway (Urban super-speedway with suspension bridge & glowing skyscrapers)
+ * 4. Marina Bay Street Circuit (walled street circuit after Singapore's Grand Prix layout)
  */
+
+// Marina Bay Street Circuit centre line: x (east), y (bridge humps), z (south) in metres, in race
+// order from the pit straight. Traced from the MIT-licensed bacinger/f1-circuits outline,
+// projected to metres and smoothed to a 17 m minimum corner radius.
+const SINGAPORE_POINTS = [
+    711,0,59.9,708.7,0,42.1,706.3,0,24.2,704,0,6.4,701.7,0,-11.5,699.3,0,-29.3,697,0,-47.2,694.7,0,-65,692.3,0,
+    -82.9,690,0,-100.7,687.6,0,-118.6,685.2,0,-136.4,682.7,0,-154.2,680.2,0,-172.1,677.8,0,-189.9,675.3,0,-207.7,
+    672.8,0,-225.6,670.4,0,-243.4,668.2,0,-261.2,666.3,0,-278.6,664.6,0,-296.6,663.1,0,-314.5,661.6,0,-332.4,
+    660.1,0,-350.4,658.2,0,-368.3,654.5,0,-385.9,646.2,0,-401.7,631.5,0,-411.8,614.2,0,-416.4,596.7,0,-420.6,
+    580.1,0,-427.5,564.9,0,-437.2,551.1,0,-448.6,536.3,0,-458.8,518.8,0,-460.5,504.8,0,-449.6,496.9,0,-433.6,
+    492.8,0,-416.1,490.6,0,-398.2,489.5,0,-380.2,489.9,0,-362.3,492.3,0,-344.4,496.8,0,-327,502.8,0,-310,509.2,0,
+    -293.2,515.5,0,-276.4,521.7,0,-259.4,527.7,0,-242.5,533.3,0,-225.4,538.1,0,-208,542,0,-190.5,545.2,0,-172.7,
+    547.5,0,-154.9,548.5,0,-136.9,547.3,0,-119,542,0,-101.9,531.6,0,-87.2,517.2,0,-76.6,500.4,0,-70.2,482.7,0,
+    -67.4,464.7,0,-67.1,446.7,0,-67.8,428.7,0,-68.8,410.8,0,-69.9,392.8,0,-71,374.8,0,-72,356.9,0,-73.1,338.9,0,
+    -74.1,320.9,0,-75.2,303,0,-76.3,285,0,-77.3,267,0,-78.4,249.1,0,-79.4,231.1,0,-80.5,213.1,0,-81.6,195.1,0,
+    -82.6,177.2,0,-83.7,159.2,0,-84.8,141.3,0,-86.3,123.4,0,-88.4,105.7,0,-91.9,88.4,0,-96.7,71.5,0,-102.9,55,0,
+    -110.1,39,0,-118.3,23.3,0,-127.1,7.7,0,-136.1,-7.9,0,-145.1,-23.5,0,-154.1,-39,0,-163.1,-54.6,0,-172.1,-70.2,
+    0,-181.1,-85.8,0,-190.2,-101.4,0,-199.2,-117,0,-208.2,-132.5,0,-217.2,-148.1,0,-226.2,-163.7,0,-235.2,-179.3,
+    0,-244.2,-195.1,0,-252.8,-211.8,0,-259.4,-229.5,0,-259.2,-244,0,-248.8,-254.6,0,-234.3,-264,0,-219,-273.2,0,
+    -203.5,-282.3,0,-187.9,-291.1,0,-172.2,-299.7,0,-156.4,-308,0,-140.4,-316.4,0,-124.5,-325.8,0,-109.2,-339.5,0,
+    -98.1,-356.6,0,-101.7,-370.5,0,-113,-383.2,0,-125.8,-395.7,0,-138.8,-408.1,0,-151.8,-420.6,0,-164.7,-433.5,0,
+    -177.3,-447.1,0,-189,-462,0,-199.1,-478.7,0,-205.7,-496.5,0,-205.1,-512.2,0,-196.5,-524.5,0,-183.4,-534.5,0,
+    -168.4,-543.5,0,-152.9,-552.3,0,-137.2,-561,0,-121.4,-569.8,0,-105.7,-578.5,0,-90,-587.3,0,-74.2,-596,0,-58.5,
+    -604.8,0,-42.8,-613.6,0,-27.1,-622.3,0,-11.3,-631.1,0,4.4,-639.9,0,20.1,-648.6,0,35.8,-657.4,0,51.5,-666.2,0,
+    67.2,-675,0,83,-683.8,0,98.7,-692.5,0,114.4,-700.4,0,130.6,-705.6,0,147.8,-705.9,0,165.7,-700.4,0,182.7,-690,
+    0,197.3,-676.7,0,209.4,-662,0,219.8,-646.5,0,229,-631.2,0,238.5,-620,0.02,252.2,-617.4,0.07,270,-616.3,0.19,
+    287.9,-612,0.46,305.3,-603.8,0.91,321.3,-592.7,1.49,335.5,-580.1,2,348.3,-566.7,2.2,360.3,-553,2,372,-539.2,
+    1.49,383.6,-526.2,0.91,396,-514.5,0.46,409.7,-503.9,0.19,424.2,-492.5,0.07,438.2,-477.8,0.02,448.1,-460.4,0,
+    446.6,-448.6,0,433.3,-442.3,0.01,416.5,-438.2,0.03,399,-434.7,0.1,381.3,-431.2,0.27,363.7,-427.7,0.59,346,
+    -424.3,1.03,328.3,-420.8,1.43,310.7,-417.4,1.6,293,-413.9,1.43,275.3,-410.4,1.03,257.7,-407,0.59,240,-403.5,
+    0.27,222.3,-400.1,0.1,204.7,-396.6,0.03,187,-393.2,0.01,169.3,-389.8,0,151.7,-386.4,0,134,-383,0,116.3,-379.6,
+    0,98.6,-376.2,0,81,-372.6,0,63.3,-368.8,0,45.7,-364.5,0,28.2,-359.8,0,10.9,-354.3,0,-6.3,-347.4,0,-22.9,
+    -337.2,0,-37.6,-321.8,0,-46.4,-304,0,-45.1,-288.1,0,-36.8,-273.8,0,-25.9,-260.1,0,-14.3,-246.5,0,-2.5,-232.9,
+    0,9.3,-219.4,0,21.2,-205.9,0,33.1,-192.3,0,45,-178.7,0,56.8,-164.8,0,68.2,-150.1,0,78.5,-134.3,0,87.1,-117.5,
+    0,93.4,-100,0,97.8,-82.2,0,100.6,-64.3,0,102.5,-46.4,0,103.8,-28.4,0,104.9,-10.4,0,105.9,7.5,0,106.8,25.5,0,
+    107.8,43.5,0,108.7,61.5,0,109.7,79.4,0,110.7,97.4,0,111.6,115.4,0,112.6,133.4,0,113.5,151.3,0,114.5,169.3,0,
+    115.4,187.3,0,116.4,205.2,0,117.4,223.2,0,118.4,241.2,0,119.4,259.2,0,120.4,277.1,0,121.4,295.1,0,122.4,313.1,
+    0,123.4,331,0,125.3,347.8,0,131.3,358.7,0,145.3,365,0,162.1,373.4,0,178,386.5,0,190.2,402.9,0,197.5,420.4,0,
+    201.6,438.2,0,204.1,456.1,0,206.1,474,0,208,491.9,0,209.9,509.8,0,211.8,527.7,0,213.6,545.7,0,215.1,563.6,0,
+    216.4,581.6,0,217.5,599.6,0,218.4,617.5,0,219.3,635.5,0,219.2,653.2,0,216.3,668.9,0,207.7,681.3,0,194.6,691.7,
+    0,180,701.3,0,164.7,709.5,0,148.7,714.7,0,131.5,716.3,0,113.6,715.3,0,95.7,713.3,0,77.8
+];
 
 // Streetlight brightness: the presets pass a 1.2-2.8 level, scaled to candela for physical lighting
 const STREETLIGHT_CANDELA = 140;
@@ -122,6 +165,13 @@ class RaceTrack {
     if (this.sceneryController && this.sceneryController.setTimeOfDay) {
       this.sceneryController.setTimeOfDay(time);
     }
+    // The street circuit is floodlit end to end for its night race: a cheap warm-white fill light
+    // stands in for the hundreds of light trusses (one light, no shadows)
+    if (this.floodFill) {
+      const level = { night: 2.2, rain: 1.8, cyber: 1.6, dusk: 0.5, sunset: 0.5 }[time] || 0;
+      this.floodFill.intensity = level;
+      this.floodFill.visible = level > 0;
+    }
   }
 
   update(cameraPos) {
@@ -158,6 +208,18 @@ class RaceTrack {
       this.buildCurbsAndBarriers();
       this.buildCityScenery();
       this.buildCityStreetlights();
+    } else if (trackId === 'singapore') {
+      this.trackName = "Marina Bay Street Circuit";
+      this.trackTagline = "Night Street Circuit • 4.8 KM";
+      this.roadWidth = 13.0;
+      this.bankScale = 0.03; // street corners: a touch of camber (under 2 degrees), no banking
+      this.aiCornerSpeedScale = 0.62; // rivals slow to ~80-90 km/h for the 90-degree corners
+      this.initSingaporeSpline();
+      this.buildSingaporeMaterials();
+      this.buildRoadMesh();
+      this.buildCurbsAndBarriers();
+      this.buildSingaporeScenery();
+      this.buildGenericStreetlights(44, 0xfff1dc, 2.6);
     } else {
       // Default: alpine
       this.trackName = "Alpine Apex GP";
@@ -172,6 +234,17 @@ class RaceTrack {
       this.buildAlpineTerrainAndTrees();
       this.buildAlpineStreetlights();
     }
+
+    // Close roadside detail: power lines, trackside billboards, floodlight towers
+    const roadside = {
+      alpine: { poles: true, poleSide: -1, billboards: 10, floodlights: 14, seed: 11 },
+      canyon: { poles: true, poleSide: 1, poleSpacing: 38, poleOffset: 6.5, billboards: 4, seed: 23 },
+      singapore: {
+        billboards: 16, billboardOffset: 7.5, floodlights: 64, floodlightHeight: 15, floodlightOffset: 7.2, seed: 65,
+        avoid: (x, z) => MarinaBayScenery.waterMask(x, z) > 0.02
+      }
+    }[trackId];
+    if (roadside) TrackScenery.buildRoadsideInfrastructure(this, this.sceneryController, roadside);
 
     // 360-degree distant mountain / canyon mesa / metropolis skyline backdrop with horizon haze
     TrackScenery.buildDistantHorizonScenery(this, this.sceneryController);
@@ -588,7 +661,7 @@ class RaceTrack {
     this.buildCityStartGantry();
   }
 
-  buildCityStartGantry() {
+  buildCityStartGantry(boardColor = 0x00f0ff) {
     const startPt = this.curve.getPointAt(0);
     const tangent = this.getStartPose().tangent; // spline tangent at u=0 is skewed by the closing curl
 
@@ -611,7 +684,7 @@ class RaceTrack {
     const boardGeo = new THREE.BoxGeometry(16.0, 1.2, 0.3);
     const boardMat = new THREE.MeshStandardMaterial({
       color: 0x08101a,
-      emissive: 0x00f0ff,
+      emissive: boardColor,
       emissiveIntensity: 3.2
     });
     const board = new THREE.Mesh(boardGeo, boardMat);
@@ -626,11 +699,123 @@ class RaceTrack {
   }
 
   // =========================================================================
+  // 4. TRACK 4: MARINA BAY STREET CIRCUIT (SINGAPORE)
+  // =========================================================================
+
+  initSingaporeSpline() {
+    const points = [];
+    for (let i = 0; i < SINGAPORE_POINTS.length; i += 3) {
+      points.push(new THREE.Vector3(SINGAPORE_POINTS[i], SINGAPORE_POINTS[i + 1], SINGAPORE_POINTS[i + 2]));
+    }
+    this.curve = new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5);
+    this.trackLength = this.curve.getLength();
+    this.curvatureDelta = 25 / this.trackLength;
+    this.waypointCount = Math.round(this.trackLength / 4.0); // ~4 m apart on the long street circuit
+    // ~1 road segment per 3.4 m (6 m on low tiers) so 90-degree street corners stay smooth
+    const lowTier = this.quality === 'mobile' || this.quality === 'medium';
+    this.segments = Math.max(this.segments, Math.round(this.trackLength / (lowTier ? 6.0 : 3.4)));
+    this.sampleWaypoints();
+  }
+
+  buildSingaporeMaterials() {
+    this.materials.road = TrackScenery.createRoadMaterial(this, this.ownerTag);
+    this.materials.curb = TrackScenery.createWornKerbMaterial('#c8102e', '#eef0f2', this.ownerTag, 'singapore');
+    this.materials.guardrail = new THREE.MeshStandardMaterial({
+      color: 0x5a6470,
+      metalness: 0.75,
+      roughness: 0.38,
+      side: THREE.DoubleSide
+    });
+    this.materials.concrete = TrackScenery.createConcreteMaterial(0x9ea2a6, this.ownerTag);
+    this.materials.shoulder = TrackScenery.createShoulderMaterial('singapore', this.ownerTag);
+    this.materials.terrain = TrackScenery.createBlendedTerrainMaterial('singapore', this.ownerTag);
+  }
+
+  buildSingaporeScenery() {
+    const water = MarinaBayScenery.waterMask;
+    // Flat city ground that dips under Marina Bay and the Singapore River
+    const profile = {
+      blendDist: 8.0,
+      shoulderDrop: 0.0,
+      reliefRamp: 10.0,
+      relief: () => 0.0,
+      wall: () => 0.0,
+      // Land stays level with the streets; the bay and the river (which keeps flowing under the
+      // Anderson and Esplanade bridges, inside the road corridor) drop to the water bed
+      post: (x, z, h) => {
+        const w = water(x, z);
+        const land = Math.max(h, -0.7);
+        return w > 0 ? land * (1 - w) - 6.0 * w : land;
+      }
+    };
+    this.terrainSize = 2600;
+    this.terrainCenter = new THREE.Vector3(0, 0, 250);
+    this.buildTerrainMesh(profile, this.materials.terrain);
+    this.buildRoadShoulderMesh(profile);
+    this.buildBridgeDecks(profile);
+    MarinaBayScenery.build(this, this.sceneryController);
+    this.buildCityStartGantry(0xff2850);
+    this.floodFill = new THREE.HemisphereLight(0xfff2e0, 0x30343a, 0);
+    this.floodFill.visible = false;
+    this.group.add(this.floodFill);
+  }
+
+  // Concrete deck under the road wherever it crosses water (road ribbons are paper-thin)
+  buildBridgeDecks(profile) {
+    const segs = this.segments;
+    const hw = this.roadWidth * 0.5;
+    const over = new Uint8Array(segs + 1);
+    for (let i = 0; i <= segs; i++) {
+      const pt = this.curve.getPointAt((i % segs) / segs);
+      over[i] = this.terrainHeightAt(pt.x, pt.z, profile) < pt.y - 2.0 ? 1 : 0;
+    }
+    const profilePts = [
+      [-(hw + 2.3), 0.30], [-(hw + 2.3), -0.55], [-(hw - 0.5), -1.35],
+      [(hw - 0.5), -1.35], [(hw + 2.3), -0.55], [(hw + 2.3), 0.30]
+    ];
+    const cols = profilePts.length;
+    const verts = [], uvs = [], idx = [];
+    let i = 0;
+    while (i < segs) {
+      if (!over[i]) { i++; continue; }
+      let start = Math.max(0, i - 4), end = i;
+      while (end < segs && over[end]) end++;
+      end = Math.min(segs, end + 4);
+      const base = verts.length / 3;
+      for (let k = start; k <= end; k++) {
+        const { pt, bankedRight, bankedUp } = this.bankFrameAt(k / segs);
+        profilePts.forEach(([lat, upOff], c) => {
+          const v = pt.clone().addScaledVector(bankedRight, lat).addScaledVector(bankedUp, upOff);
+          verts.push(v.x, v.y, v.z);
+          uvs.push(c / (cols - 1) * 3.0, k * (this.trackLength / segs) / 8.0);
+        });
+        if (k < end) {
+          const r1 = base + (k - start) * cols, r2 = r1 + cols;
+          for (let c = 0; c < cols - 1; c++) {
+            idx.push(r1 + c, r2 + c, r1 + c + 1, r1 + c + 1, r2 + c, r2 + c + 1);
+          }
+        }
+      }
+      i = end + 1;
+    }
+    if (!verts.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const deck = new THREE.Mesh(geo, this.materials.concrete);
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    this.group.add(deck);
+  }
+
+  // =========================================================================
   // SHARED ROAD GEOMETRY BUILDERS
   // =========================================================================
 
   sampleWaypoints() {
-    const sampleCount = 600;
+    const sampleCount = this.waypointCount || 600;
     for (let i = 0; i < sampleCount; i++) {
       const u = i / sampleCount;
       const f = this.bankFrameAt(u);
@@ -655,7 +840,7 @@ class RaceTrack {
     const tangent = this.curve.getTangentAt(u).normalize();
     const up = new THREE.Vector3(0, 1, 0);
     const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
-    const bankAngle = Math.max(-0.12, Math.min(0.12, this.calculateCurvature(u) * 14.0));
+    const bankAngle = Math.max(-0.12, Math.min(0.12, this.calculateCurvature(u) * (this.bankScale ?? 14.0)));
     const bankedRight = right.clone().applyAxisAngle(tangent, bankAngle);
     return {
       pt,
@@ -753,13 +938,17 @@ class RaceTrack {
     if (q.lowerRoadY !== Infinity) {
       h = Math.min(h, q.lowerRoadY - 1.5);
     }
+    // Track-specific shaping (e.g. a river flowing under a bridge, inside the road corridor)
+    if (profile.post) h = profile.post(x, z, h, q);
     return h;
   }
 
   buildTerrainMesh(profile, material) {
-    const gridSegs = (this.quality === 'mobile' || this.quality === 'medium') ? 120 : 200;
-    const terrainGeo = new THREE.PlaneGeometry(1680, 1680, gridSegs, gridSegs);
+    const size = this.terrainSize || 1680;
+    const gridSegs = Math.round(((this.quality === 'mobile' || this.quality === 'medium') ? 120 : 200) * Math.sqrt(size / 1680));
+    const terrainGeo = new THREE.PlaneGeometry(size, size, gridSegs, gridSegs);
     terrainGeo.rotateX(-Math.PI * 0.5);
+    if (this.terrainCenter) terrainGeo.translate(this.terrainCenter.x, 0, this.terrainCenter.z);
 
     const halfWidth = this.roadWidth * 0.5;
     const posAttr = terrainGeo.attributes.position;
@@ -1015,7 +1204,9 @@ class RaceTrack {
   }
 
   calculateCurvature(u) {
-    const delta = 0.01;
+    // +-1% of the lap (25 m on a 2.5 km circuit); long circuits use a fixed distance instead so
+    // corners are not smeared over 100 m
+    const delta = this.curvatureDelta || 0.01;
     const t1 = this.curve.getTangentAt((u - delta + 1.0) % 1.0); // wrap: the circuit is closed
     const t2 = this.curve.getTangentAt((u + delta) % 1.0);
     const cross = new THREE.Vector3().crossVectors(t1, t2);

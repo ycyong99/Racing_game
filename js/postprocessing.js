@@ -76,7 +76,8 @@ class PostProcessingManager {
       uniforms: {
         tDiffuse: { value: null },
         strength: { value: 0.0 },
-        center: { value: new THREE.Vector2(0.5, 0.5) }
+        center: { value: new THREE.Vector2(0.5, 0.56) },
+        aspect: { value: window.innerWidth / Math.max(1, window.innerHeight) }
       },
       vertexShader: `
         varying vec2 vUv;
@@ -89,26 +90,39 @@ class PostProcessingManager {
         uniform sampler2D tDiffuse;
         uniform float strength;
         uniform vec2 center;
+        uniform float aspect;
         varying vec2 vUv;
 
         void main() {
+          vec4 base = texture2D(tDiffuse, vUv);
           if (strength < 0.001) {
-            gl_FragColor = texture2D(tDiffuse, vUv);
+            gl_FragColor = base;
             return;
           }
 
-          vec2 dir = center - vUv;
-          vec4 color = vec4(0.0);
-          float total = 0.0;
-          float samples = 10.0;
-
-          for (float i = 0.0; i < 10.0; i++) {
-            float scale = 1.0 - strength * (i / samples);
-            color += texture2D(tDiffuse, center - dir * scale);
-            total += 1.0;
+          // Streak toward the vanishing point; the centre of the screen (the car and the road
+          // ahead) stays sharp and the blur grows toward the edges, like a fast camera shutter
+          vec2 dir = vUv - center;
+          float r = length(vec2(dir.x * aspect, dir.y));
+          float mask = smoothstep(0.16, 0.78, r);
+          float amount = strength * mask;
+          if (amount < 0.0005) {
+            gl_FragColor = base;
+            return;
           }
 
-          gl_FragColor = color / total;
+          vec4 color = base;
+          float total = 1.0;
+          for (int i = 1; i < 12; i++) {
+            float t = float(i) / 11.0;
+            float w = 1.0 - t * 0.55;
+            color += texture2D(tDiffuse, center + dir * (1.0 - amount * t)) * w;
+            total += w;
+          }
+          color /= total;
+          // Slight darkening at the frame edges sells the speed without hiding the road
+          color.rgb *= 1.0 - mask * strength * 1.6;
+          gl_FragColor = color;
         }
       `
     };
@@ -118,6 +132,9 @@ class PostProcessingManager {
   }
 
   setSize(width, height) {
+    if (this.speedBlurPass) {
+      this.speedBlurPass.uniforms.aspect.value = width / Math.max(1, height);
+    }
     if (this.composer) {
       this.composer.setSize(width, height);
     }
@@ -132,19 +149,21 @@ class PostProcessingManager {
     }
   }
 
-  update(speedKmh, isNosActive) {
+  update(speedKmh, isNosActive, inCar = false) {
     if (!this.speedBlurPass) return;
 
-    // Blur increases dynamically above 220 km/h, and surges with NOS
-    let blur = 0.0;
-    if (speedKmh > 200) {
-      blur = Math.min(0.06, (speedKmh - 200) * 0.00035);
+    // Edge blur builds from ~110 km/h, so the speed is felt well before top speed; NOS surges it.
+    // In-car views get less, since the dashboard already fills the edges.
+    const kmh = Math.abs(speedKmh);
+    let target = 0.0;
+    if (kmh > 110) {
+      target = Math.min(0.085, Math.pow((kmh - 110) / 210, 1.3) * 0.085);
     }
-    if (isNosActive) {
-      blur += 0.045;
-    }
+    if (isNosActive) target += 0.05;
+    if (inCar) target *= 0.55;
+    this.blurLevel = (this.blurLevel || 0) + (target - (this.blurLevel || 0)) * 0.08;
 
-    this.speedBlurPass.uniforms.strength.value = blur;
+    this.speedBlurPass.uniforms.strength.value = this.blurLevel;
   }
 
   render() {

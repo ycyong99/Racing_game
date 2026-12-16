@@ -28,6 +28,29 @@ const CAR_MODELS = {
     mounts: { cockpit: [0.36, 1.18, -0.28], hood: [0.0, 1.16, 0.6], bumper: [0.0, 0.4, 2.28] },
     // The model's own (blacked-out) dashboard peaks at about 0.97 m; the fitted one sits over it
     cabin: { screenY: 0.89, screenZ: 0.81, dashY: 0.97, dashZ: 0.30, halfWidth: 0.62, floorY: 0.25 }
+  },
+  s2000: {
+    file: 's2000',
+    label: 'Sport Roadster',
+    // Plain red lenses with no glow of their own
+    taillight: { color: 0xff1a10, base: 0.7, brake: 4.0 },
+    // Open-top, left-hand drive; the model's own dashboard, wheel and seats serve the cockpit view
+    mounts: { cockpit: [0.36, 1.03, -0.42], hood: [0.0, 0.98, 0.6], bumper: [0.0, 0.34, 2.02] }
+  },
+  rx7: {
+    file: 'rx7',
+    label: 'Rotary Coupe',
+    taillight: { base: 0.6, brake: 3.5 },
+    // Right-hand drive. The source has no cabin behind its blacked-out glass, so the fitted one is used
+    mounts: { cockpit: [-0.36, 1.03, -0.32], hood: [0.0, 1.0, 0.75], bumper: [0.0, 0.36, 2.06] },
+    cabin: { screenY: 0.84, screenZ: 0.62, dashY: 0.88, dashZ: 0.28, halfWidth: 0.64, floorY: 0.24 }
+  },
+  r34: {
+    file: 'r34',
+    label: 'Twin-Turbo GT',
+    taillight: { color: 0xff1a10, base: 0.8, brake: 4.0 },
+    // Right-hand drive, with the model's own dashboard, roll cage and seats
+    mounts: { cockpit: [-0.36, 1.1, -0.18], hood: [0.0, 1.1, 0.75], bumper: [0.0, 0.38, 2.3] }
   }
 };
 const CAR_CONCEPT = 'concept'; // the procedural car

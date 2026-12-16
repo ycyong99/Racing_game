@@ -65,5 +65,34 @@ Changes: emblems removed and wheel-cap logos painted out; geometry simplified fo
 (about 34k triangles); front wheels straightened and rebuilt as steerable/spinning assemblies;
 transmission glass made plain transparent; textures resized and compressed.
 
+### "Twin-Turbo GT" — `assets/cars/r34.glb`, `r34_lo.glb`
+This work is based on **"Nissan R34 Brians Fast Furious | www.vecarz.com"**
+(https://sketchfab.com/3d-models/nissan-r34-brians-fast-furious-wwwvecarzcom-412aa249c2f548eebf64bdb35f3553af)
+by **vecarz** (https://sketchfab.com/heynic), licensed under
+[CC BY-NC 4.0](http://creativecommons.org/licenses/by-nc/4.0/). **Non-commercial use only.**
+Changes: film livery, sponsor decals, badges, number plates, nitrous sticker and engine bay removed;
+paint texture replaced by the game's own paint; geometry simplified for desktop and phone versions;
+wheels rebuilt as steerable/spinning assemblies; textures resized and compressed.
+
+### "Sport Roadster" — `assets/cars/s2000.glb`, `s2000_lo.glb`
+Based on **"Honda S2000 Ultimate Edition"**
+(https://sketchfab.com/3d-models/honda-s2000-ultimate-edition-f92c00db810c45938653cbaacd239a36)
+by **RPMRender** (https://sketchfab.com/RPMRender), [Sketchfab Standard licence](https://sketchfab.com/licenses).
+Changes: rescaled to real size; emblems, number plates and a floating decal layer removed; geometry
+simplified; wheels rebuilt as steerable/spinning assemblies; textures resized and compressed.
+
+### "Rotary Coupe" — `assets/cars/rx7.glb`, `rx7_lo.glb`
+Based on **"Mazda RX-7 Tuned"**
+(https://sketchfab.com/3d-models/mazda-rx-7-tuned-74bf6d2d2be84bc084577a7aa5d81f68)
+by **Naudaff3D** (https://sketchfab.com/Naudaff3D), [Sketchfab Standard licence](https://sketchfab.com/licenses).
+Changes: rescaled to real size; small hardware parts removed; geometry simplified; wheels rebuilt as
+steerable/spinning assemblies; textures resized and compressed. The game adds its own cockpit for it.
+
 The licences above cover the 3D models only. Vehicle makes, names and designs are trademarks of their
 owners; this game is not affiliated with or endorsed by them.
+
+## Circuit data
+The **Marina Bay Street Circuit** centre line is traced from the Singapore outline in
+[bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (© Tomislav Bacinger, MIT licence),
+projected to metres and smoothed by hand-tuned code. All Marina Bay buildings, bridges and landmarks are
+procedural stand-ins built in `js/marinabay.js`; trackside advertising uses invented brands only.

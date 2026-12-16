@@ -47,6 +47,67 @@ CARS = {
         'paint_out_circles': [('BMW_E30_M3_RIM', 0.4125, 0.559, 0.145)],
         'tri_budget': {'hi': 120000, 'lo': 30000},
     },
+    # Sources below are modelled at odd scales (SketchUp millimetres, 2.7x, 1/12): target_length
+    # rescales them to the real car. delete_boxes removes badges and number plates that are modelled
+    # as geometry: every loose piece no bigger than max_size (m) lying inside the box, in the scaled
+    # car's space (x left/right centred, y front(-) to back(+) centred, z up from the lowest point).
+    's2000': {
+        'target_length': 4.135,
+        'delete_materials': ['algerije_nummerbord1', '0130_Gainsboro', '0136_Charcoal_1', 'brembo-logo'],
+        'delete_name_prefixes': [],
+        'delete_boxes': [
+            ((-0.06, 0.06), (-2.03, -1.93), (0.48, 0.56), 0.10),   # nose emblem
+            ((-0.07, 0.07), (1.96, 2.01), (0.65, 0.76), 0.10),     # boot-lid emblem
+            ((-0.32, 0.32), (1.95, 2.05), (0.33, 0.52), 0.60),     # rear plate and its lettering
+        ],
+        'wheel_materials': ['Charcoal', 'Silver', 'Snow_1', 'Black', 'LightGray', 'Red_Glass_2', 'Red_Glass_6'],
+        'caliper_materials': ['Red_Glass_6', 'Red_Glass_2', 'Black', 'LightGray'],
+        'tyre_material': 'Charcoal',
+        # The dark bonnet and boot are a skin floating ~1 mm over the paint: it z-fights once the
+        # mesh is compressed, and would not take the player's paint colour anyway
+        'delete_overlays': [('Color_M08', 'Color_M01', 0.006), ('Color_M08_1', 'Color_M01', 0.006)],
+        'rename_materials': {'Color_M01': 'paint', 'Color_A06_1': 'taillight'},
+        'paint_out_rects': [],
+        'paint_out_circles': [],
+        'tri_budget': {'hi': 150000, 'lo': 32000},
+        'wheel_budget': {'hi': 30000, 'lo': 8000},
+    },
+    'rx7': {
+        'target_length': 4.30,
+        # number-plate frame and plates; the brake-hardware screws, pins and connectors are invisible
+        'delete_materials': ['Silver_Metallic', 'Dark', 'screw-chrome', 'Connector_blue', 'Brass_pins'],
+        'delete_name_prefixes': [],
+        'wheel_materials': ['Rims', 'Rims_2', 'Material.001', 'Tyres', 'Disk', 'Disk_2', 'Zinc_001_001', 'Caliper'],
+        'caliper_materials': ['Caliper', 'Zinc_001_001'],
+        'tyre_material': 'Tyres',
+        'rename_materials': {'Body': 'paint', 'Brakelamp': 'taillight'},
+        'paint_out_rects': [],
+        'paint_out_circles': [],
+        'tri_budget': {'hi': 150000, 'lo': 32000},
+        'wheel_budget': {'hi': 30000, 'lo': 8000},
+    },
+    'r34': {
+        'target_length': 4.60,
+        # badges, number plate, caliper logos, the nitrous-bottle sticker and the hidden engine bay
+        'delete_materials': ['rNissan_SkylineGTRR34F2_1999BadgeA_Material1',
+                             'rNissan_SkylineGTRR34F2_1999ManufacturerPlateA_Material1',
+                             'rNissan_SkylineGTRR34F2_1999CalliperBadgeA_Material1',
+                             'rNissan_SkylineGTRR34F2_1999TexturedA_Material1',
+                             'rNissan_SkylineGTRR34F2_1999EngineA_Material1', 'brack'],
+        'delete_name_prefixes': [],
+        'wheel_materials': ['rNissan_SkylineGTRR34F2_1999_Wheel1A_3D_3DWheel1A_Material1.0' + n
+                            for n in ('01', '02', '03', '04', '05', '07', '12', '13')] +
+                           ['material', 'riminside', 'rNissan_SkylineGTRR34F2_1999CalliperGloss_Material1', 'cal_m'],
+        'caliper_materials': ['rNissan_SkylineGTRR34F2_1999CalliperGloss_Material1', 'cal_m'],
+        'tyre_material': 'rNissan_SkylineGTRR34F2_1999_Wheel1A_3D_3DWheel1A_Material1.003',
+        'rename_materials': {'rNissan_SkylineGTRR34F2_1999Paint_Material1': 'paint', 'red_glass': 'taillight'},
+        # tyre sidewall lettering texture -> plain rubber (linear RGB)
+        'strip_textures': {'rNissan_SkylineGTRR34F2_1999_Wheel1A_3D_3DWheel1A_Material1.012': (0.02, 0.02, 0.02)},
+        'paint_out_rects': [],
+        'paint_out_circles': [],
+        'tri_budget': {'hi': 150000, 'lo': 32000},
+        'wheel_budget': {'hi': 30000, 'lo': 8000},
+    },
 }
 
 TEXTURE_MAX = {'hi': 1024, 'lo': 512}
@@ -84,6 +145,126 @@ def apply_all_transforms():
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     for o in [o for o in bpy.data.objects if o.type != 'MESH']:
         bpy.data.objects.remove(o, do_unlink=True)
+
+
+def remove_empty_meshes():
+    for o in [o for o in mesh_objects() if len(o.data.polygons) == 0]:
+        bpy.data.objects.remove(o, do_unlink=True)
+
+
+def normalise_scale(cfg):
+    """Scale the car to its real length; centre x and y, lowest point at z=0."""
+    if 'target_length' not in cfg:
+        return
+    from mathutils import Matrix
+    pts = [o.matrix_world @ v.co for o in mesh_objects() for v in o.data.vertices]
+    mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    s = cfg['target_length'] / (mx.y - mn.y)
+    centre = Vector(((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z))
+    m = Matrix.Diagonal((s, s, s, 1.0)) @ Matrix.Translation(-centre)
+    for o in mesh_objects():
+        o.data.transform(m)
+        o.data.update()
+    log(f'scaled by {s:.6f} to {cfg["target_length"]} m long')
+
+
+def delete_boxes(cfg):
+    boxes = cfg.get('delete_boxes', [])
+    if not boxes:
+        return
+    removed = 0
+    for o in mesh_objects():
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.faces.ensure_lookup_table()
+        seen, doomed = set(), []
+        for f in bm.faces:
+            if f.index in seen:
+                continue
+            stack, island = [f], []
+            seen.add(f.index)
+            while stack:
+                g = stack.pop()
+                island.append(g)
+                for e in g.edges:
+                    for h in e.link_faces:
+                        if h.index not in seen:
+                            seen.add(h.index)
+                            stack.append(h)
+            vs = [v.co for g in island for v in g.verts]
+            a = Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+            b = Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+            for (x0, x1), (y0, y1), (z0, z1), max_size in boxes:
+                if a.x >= x0 and b.x <= x1 and a.y >= y0 and b.y <= y1 and a.z >= z0 and b.z <= z1 \
+                        and (b - a).length <= max_size:
+                    doomed.extend(island)
+                    break
+        if doomed:
+            bmesh.ops.delete(bm, geom=doomed, context='FACES')
+            bm.to_mesh(o.data)
+            removed += len(doomed)
+        bm.free()
+    remove_empty_meshes()
+    log('deleted', removed, 'badge/plate faces')
+
+
+def delete_overlays(cfg):
+    """Delete faces of one material that lie within `gap` metres of a surface of another."""
+    from mathutils.bvhtree import BVHTree
+    for top_mat, base_mat, gap in cfg.get('delete_overlays', []):
+        bases = [o for o in mesh_objects() if base_mat in materials_of(o)]
+        trees = []
+        for o in bases:
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            bm.transform(o.matrix_world)
+            trees.append(BVHTree.FromBMesh(bm))
+            bm.free()
+        removed = 0
+        for o in [o for o in mesh_objects() if top_mat in materials_of(o)]:
+            slot = materials_of(o).index(top_mat)
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            mw = o.matrix_world
+            doomed = []
+            for f in bm.faces:
+                if f.material_index != slot:
+                    continue
+                c = mw @ f.calc_center_median()
+                n = (mw.to_3x3() @ f.normal).normalized()
+                for t in trees:
+                    hit = t.ray_cast(c + n * gap, -n, gap * 2)
+                    if hit[0] is not None:
+                        doomed.append(f)
+                        break
+            if doomed:
+                bmesh.ops.delete(bm, geom=doomed, context='FACES')
+                bm.to_mesh(o.data)
+                removed += len(doomed)
+            bm.free()
+        log(f'deleted {removed} {top_mat} faces lying on {base_mat}')
+    remove_empty_meshes()
+
+
+def strip_textures(cfg):
+    """Replace a material's base-colour texture with a flat colour. The game repaints the 'paint'
+    material itself, so its texture (a livery on some models) is always dropped."""
+    targets = dict(cfg.get('strip_textures', {}))
+    targets.setdefault('paint', None)
+    for name, rgb in targets.items():
+        mat = bpy.data.materials.get(name)
+        if not mat or not mat.node_tree:
+            continue
+        for node in mat.node_tree.nodes:
+            if node.type != 'BSDF_PRINCIPLED':
+                continue
+            sock = node.inputs['Base Color']
+            for link in list(sock.links):
+                mat.node_tree.links.remove(link)
+            if rgb:
+                sock.default_value = (*rgb, 1.0)
+        log('stripped base-colour texture from', name)
 
 
 def paint_out(cfg):
@@ -153,7 +334,8 @@ def build_wheels(cfg):
     for p in pieces:
         c = sum((v.co for v in p.data.vertices), Vector()) / max(1, len(p.data.vertices))
         key = ('F' if c.y < 0 else 'R') + ('L' if c.x > 0 else 'R')
-        is_caliper = cfg['caliper_material'] in materials_of(p)
+        calipers = cfg.get('caliper_materials') or [cfg['caliper_material']]
+        is_caliper = any(m in calipers for m in materials_of(p))
         corners.setdefault(key, {'spin': [], 'caliper': [], 'tyre': []})
         corners[key]['caliper' if is_caliper else 'spin'].append(p)
         if cfg['tyre_material'] in materials_of(p):
@@ -271,8 +453,13 @@ def main():
                any(o.name.startswith(p) for p in cfg['delete_name_prefixes']) or o.type in ('LIGHT', 'CAMERA'):
                 bpy.data.objects.remove(o, do_unlink=True)
         apply_all_transforms()
+        remove_empty_meshes()
+        normalise_scale(cfg)
+        delete_boxes(cfg)
+        delete_overlays(cfg)
         paint_out(cfg)
         prepare_materials(cfg)
+        strip_textures(cfg)
 
         # 2. Wheels into four assemblies, everything else into one body
         wheels = build_wheels(cfg)
@@ -285,9 +472,17 @@ def main():
 
         # 3. Decimate to the triangle budget (wheels keep a bit more detail: they're round and close)
         total = sum(tri_count(o) for o in mesh_objects())
-        ratio = min(1.0, cfg['tri_budget'][lod] / total)
-        decimate([body], ratio)
-        decimate(list(wheel_objs), min(1.0, ratio * 1.4))
+        if 'wheel_budget' in cfg:
+            # Some sources spend most of their triangles on the rims: budget wheels and body apart
+            wheel_tris = sum(tri_count(o) for o in wheel_objs)
+            wheel_budget = cfg['wheel_budget'][lod]
+            ratio = min(1.0, (cfg['tri_budget'][lod] - min(wheel_tris, wheel_budget)) / max(1, tri_count(body)))
+            decimate([body], ratio)
+            decimate(list(wheel_objs), min(1.0, wheel_budget / max(1, wheel_tris)))
+        else:
+            ratio = min(1.0, cfg['tri_budget'][lod] / total)
+            decimate([body], ratio)
+            decimate(list(wheel_objs), min(1.0, ratio * 1.4))
         log(car_id, lod, f'decimated {total} -> {sum(tri_count(o) for o in mesh_objects())} tris (ratio {ratio:.3f})')
 
         # 4. Ground at 0, centred between the axles and across the width

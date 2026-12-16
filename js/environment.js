@@ -337,7 +337,7 @@ class EnvironmentSystem {
         this.hemisphereLight.intensity = 0.85;
       }
       this.scene.fog.color.setHex(0x94ccf6);
-      this.scene.fog.density = 0.00045;
+      this.scene.fog.density = 0.0007;
 
       this.isRaining = false;
       this.rainParticles.visible = false;

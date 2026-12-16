@@ -128,7 +128,8 @@ class AIRacer {
     const cAhead = curvAt(this.progressU + st.brakeLookaheadM / L);
     const cornerC = Math.max(Math.abs(cAhead), Math.abs(cNow) * 0.8);
     const pace = 1.0 + st.paceWobble * Math.sin(this.raceTime * st.paceFreq + st.pacePhase);
-    this.targetSpeedKmh = Math.max(st.minCornerKmh * st.cornerSkill,
+    // Street circuits have tight 90-degree corners: they set a lower floor for corner speed
+    this.targetSpeedKmh = Math.max(st.minCornerKmh * st.cornerSkill * (this.track.aiCornerSpeedScale || 1),
                                    st.topSpeedKmh * pace - cornerC * 3800 / st.cornerSkill);
 
     // Occasional driver error: lifts or runs a little wide for a moment
@@ -382,6 +383,9 @@ class AIRacer {
   }
 }
 
+// Rivals take the detailed models in turn
+const RIVAL_MODELS = ['porsche911', 'r34', 'bmw_e30', 'rx7', 's2000'];
+
 class AIManager {
   constructor(options = {}) {
     this.scene = options.scene;
@@ -417,7 +421,7 @@ class AIManager {
         name: cfg.name,
         color: cfg.color,
         aggression: cfg.aggression,
-        modelId: i % 2 === 0 ? 'porsche911' : 'bmw_e30' // alternate the two detailed models
+        modelId: RIVAL_MODELS[i % RIVAL_MODELS.length] // cycle through the detailed models
       });
       this.rivals.push(racer);
     }

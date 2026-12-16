@@ -298,6 +298,23 @@ function createRoadMarkingsTexture(trackId) {
         ctx.fillRect(lx - 4, y - 5, 8, 10);
       });
     }
+  } else if (trackId === 'singapore') {
+    // Street circuit: crisp white track limits only (the public road's lane paint is blacked out for race week)
+    ctx.strokeStyle = 'rgba(236, 238, 242, 0.95)';
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    ctx.moveTo(34, 0); ctx.lineTo(34, 1024);
+    ctx.moveTo(990, 0); ctx.lineTo(990, 1024);
+    ctx.stroke();
+    // Faint ghost of the covered lane dividers
+    ctx.strokeStyle = 'rgba(40, 42, 46, 0.35)';
+    ctx.lineWidth = 14;
+    ctx.setLineDash([96, 96]);
+    ctx.beginPath();
+    ctx.moveTo(352, 0); ctx.lineTo(352, 1024);
+    ctx.moveTo(672, 0); ctx.lineTo(672, 1024);
+    ctx.stroke();
+    ctx.setLineDash([]);
   } else {
     // Alpine GP: outer white boundary lines + inner red race verge + dashed yellow centre
     ctx.strokeStyle = 'rgba(226, 230, 236, 0.92)';
@@ -742,10 +759,10 @@ function createWornKerbMaterial(col1Hex, col2Hex, ownerTag, trackId) {
 // ============================================================================
 
 function createShoulderMaterial(trackId, ownerTag) {
-  const outerSlot = trackId === 'canyon' ? 'sand' : 'dirt';
+  const outerSlot = trackId === 'canyon' ? 'sand' : (trackId === 'singapore' ? 'concrete' : 'dirt');
   const outerTint = trackId === 'canyon'
     ? new THREE.Color(0xc88d62)
-    : new THREE.Color(0x889078);
+    : (trackId === 'singapore' ? new THREE.Color(0xb4b6b8) : new THREE.Color(0x889078));
 
   const uniforms = {
     uOuterDiff: { value: TrackAssets.getPlaceholder(outerSlot, 'diff') },
@@ -1801,7 +1818,8 @@ function getSignMaterial(kind, label, accentHex = '#ffcc00') {
 function buildUpgradedBarriersFencesAndSigns(track) {
   const segs = track.segments;
   const roadHalfWidth = track.roadWidth * 0.5;
-  const isCity = (track.trackId === 'city');
+  // Street circuits (Neo Tokyo, Marina Bay) are lined with concrete walls instead of Armco
+  const isCity = (track.trackId === 'city' || track.trackId === 'singapore');
   const isCanyon = (track.trackId === 'canyon');
   const isMobile = (track.quality === 'mobile');
 
@@ -1885,7 +1903,9 @@ function buildUpgradedBarriersFencesAndSigns(track) {
             .addScaledVector(bankedUp, isCity ? 1.06 : 0.91);
           tmpMat.compose(tmpPos, tmpQuat, tmpScale);
           reflMatrices.push(tmpMat.clone());
-          if (isCity) {
+          if (track.trackId === 'singapore') {
+            reflColors.push(side > 0 ? [1.0, 0.12, 0.2] : [1.0, 1.0, 1.0]);
+          } else if (isCity) {
             reflColors.push(side > 0 ? [0.0, 0.9, 1.0] : [1.0, 0.65, 0.05]);
           } else {
             reflColors.push(side > 0 ? [0.95, 0.12, 0.12] : [0.95, 0.96, 1.0]);
@@ -1947,7 +1967,8 @@ function buildUpgradedBarriersFencesAndSigns(track) {
 function buildTrackCatchFences(track, isMobile) {
   const segs = track.segments;
   const hw = track.roadWidth * 0.5;
-  const isCity = (track.trackId === 'city');
+  const isCity = (track.trackId === 'city' || track.trackId === 'singapore');
+  const fullLap = (track.trackId === 'singapore'); // spectators line the whole street circuit
   const baseDist = hw + (isCity ? 1.66 : 1.88);
   const fenceMat = getCatchFenceMaterial();
 
@@ -1968,7 +1989,7 @@ function buildTrackCatchFences(track, isMobile) {
       // Outside of medium/fast corners: curv < 0 is right turn (outside is side = -1); curv > 0 is left turn (outside is side = +1)
       const outsideCurv = side * curv;
       const onOuterCorner = outsideCurv > (track.trackId === 'canyon' ? 0.014 : 0.0085);
-      if (onMainStraight || onOuterCorner) active[i] = 1;
+      if (onMainStraight || onOuterCorner || fullLap) active[i] = 1;
     }
 
     const fVerts = [], fUvs = [], fIdx = [];
@@ -2041,7 +2062,7 @@ function buildTrackSignsAndMarkers(track, isCity, isCanyon) {
   const curv = track.roadTelemetry ? track.roadTelemetry.smoothCurv : null;
   if (!curv) return;
 
-  const accent = isCity ? '#00e5ff' : (isCanyon ? '#ff8800' : '#ffcc00');
+  const accent = track.trackId === 'singapore' ? '#ff2d55' : (isCity ? '#00e5ff' : (isCanyon ? '#ff8800' : '#ffcc00'));
 
   // 1. Find major corner peaks around the circuit (spaced at least 125 m apart)
   const peaks = [];
@@ -3108,6 +3129,36 @@ function buildDistantHorizonScenery(track, controller) {
     });
     hGroup.add(farMesa);
 
+  } else if (track.trackId === 'singapore') {
+    // MARINA BAY: low distant skyline ring across the water (Singapore is flat: no mountains)
+    const rng = mulberry32(6505);
+    const skyArr = { verts: [], normals: [], uvs: [], indices: [] };
+    const distantCount = isMobile ? 120 : 220;
+    for (let i = 0; i < distantCount; i++) {
+      const ang = (i / distantCount) * Math.PI * 2 + (rng() - 0.5) * 0.02;
+      const rad = 1750 + rng() * 300;
+      const cx = Math.cos(ang) * rad;
+      const cz = 250 + Math.sin(ang) * rad;
+      const cluster = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(ang * 3.0 + 2.2), 1.6);
+      const w = 18 + rng() * 30, d = 18 + rng() * 30;
+      const h = (22 + Math.pow(rng(), 2.2) * 170) * cluster;
+      mergeBoxIntoArrays(skyArr, cx, -6 + h * 0.5, cz, w, h, d, ang, 46.0);
+    }
+    const skyFacade = createSkyscraperFacadeMaterial(6611, {
+      frame: '#1c232c', spandrelTrim: '#2c3744', glass: '#2a3d52',
+      windowLights: ['#ffe2b0', '#fff2dc', '#bfe8ff', '#ffd27a']
+    });
+    skyFacade.userData.baseGlow = 0.8;
+    controller.nightWindowMaterials.push(skyFacade);
+    applyHorizonHazeShader(skyFacade, 0.30, 140.0);
+    const skyGeo = new THREE.BufferGeometry();
+    skyGeo.setAttribute('position', new THREE.Float32BufferAttribute(skyArr.verts, 3));
+    skyGeo.setAttribute('normal', new THREE.Float32BufferAttribute(skyArr.normals, 3));
+    skyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(skyArr.uvs, 2));
+    skyGeo.setIndex(skyArr.indices);
+    const skyMesh = new THREE.Mesh(skyGeo, skyFacade);
+    skyMesh.frustumCulled = false;
+    hGroup.add(skyMesh);
   } else {
     // NEO TOKYO: 360-Degree Distant Metropolis Skyline Ring + Hazy Tokyo Bay Range & Mt. Fuji Cone!
     const rng = mulberry32(8088);
@@ -3183,6 +3234,309 @@ function buildDistantHorizonScenery(track, controller) {
   controller.setTimeOfDay(track.timeOfDay || 'noon');
 }
 
+
+// ============================================================================
+// PART 5: ROADSIDE INFRASTRUCTURE - utility poles & power lines, billboards, floodlight towers
+// Close-to-the-road detail that streams past the camera and sells the speed.
+// ============================================================================
+
+function roadsideGroundY(track, x, z, fallbackY) {
+  if (track.terrainProfile) return track.terrainHeightAt(x, z, track.terrainProfile);
+  return fallbackY;
+}
+
+// Fictional trackside advertising boards (original brands only)
+const _billboardMatCache = new Map();
+function getBillboardMaterial(design) {
+  if (_billboardMatCache.has(design)) return _billboardMatCache.get(design);
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  const designs = [
+    { bg: ['#0b2a5c', '#1565c0'], title: 'NOVA TYRES', sub: 'GRIP THAT HOLDS THE LINE', fg: '#ffffff', accent: '#ffd400' },
+    { bg: ['#b3121a', '#ff3b2f'], title: 'APEX OIL', sub: 'FULL SYNTHETIC  5W-40', fg: '#ffffff', accent: '#111111' },
+    { bg: ['#101214', '#2b2f36'], title: 'VOLTRA', sub: 'ENERGY DRINK', fg: '#7dff3a', accent: '#7dff3a' },
+    { bg: ['#f2f2f2', '#d9dde3'], title: 'KESTREL', sub: 'PERFORMANCE BRAKES', fg: '#d01020', accent: '#1b1f27' },
+    { bg: ['#ff8a00', '#ffb000'], title: 'ORBIT FM', sub: '101.7  RACE RADIO', fg: '#1a1a1a', accent: '#ffffff' },
+    { bg: ['#00303a', '#00838f'], title: 'HALCYON', sub: 'WATCHES  SINCE 1962', fg: '#e8f8fa', accent: '#ffcf6a' }
+  ];
+  const d = designs[design % designs.length];
+  const g = ctx.createLinearGradient(0, 0, 512, 256);
+  g.addColorStop(0, d.bg[0]);
+  g.addColorStop(1, d.bg[1]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+  // Bold diagonal accent stripe
+  ctx.fillStyle = d.accent;
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(360, 0); ctx.lineTo(420, 0); ctx.lineTo(300, 256); ctx.lineTo(240, 256);
+  ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = d.fg;
+  ctx.font = 'italic 900 78px Arial, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(d.title, 28, 108);
+  ctx.font = '700 28px Arial, sans-serif';
+  ctx.fillText(d.sub, 32, 186);
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 246);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.userData.sharedAsset = true;
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.55,
+    metalness: 0.05,
+    emissive: 0xffffff,
+    emissiveMap: tex,
+    emissiveIntensity: 0.03
+  });
+  mat.userData.sharedAsset = true;
+  mat.userData.baseGlow = 0.55; // floodlit boards at night
+  _billboardMatCache.set(design, mat);
+  return mat;
+}
+
+/**
+ * opts: { poles: bool, billboards: count, floodlights: count, poleSide: 1|-1, seed }
+ */
+function buildRoadsideInfrastructure(track, controller, opts = {}) {
+  const segs = track.segments;
+  const hw = track.roadWidth * 0.5;
+  const L = track.trackLength;
+  const rng = mulberry32(opts.seed || 1234);
+  const isMobile = track.quality === 'mobile';
+  const tmpM = new THREE.Matrix4();
+  const tmpQ = new THREE.Quaternion();
+  const one = new THREE.Vector3(1, 1, 1);
+  const up = new THREE.Vector3(0, 1, 0);
+
+  // ---- 1. Wooden utility poles with sagging power lines -------------------------------
+  if (opts.poles) {
+    const spacing = opts.poleSpacing || 42;
+    const count = Math.floor(L / spacing);
+    const offset = hw + (opts.poleOffset || 7.5);
+    const poleMats = [], armMats = [];
+    const tops = []; // [{a, b, c} wire attach points] or null for a gap
+    let side = opts.poleSide || 1;
+    for (let k = 0; k < count; k++) {
+      const u = k / count;
+      if (inAlpineTunnel(track, u)) { tops.push(null); continue; }
+      const f = track.bankFrameAt(u);
+      // Swap sides now and then where the road bends the other way, like a real line crossing over
+      let placed = null;
+      for (const s of [side, -side]) {
+        const p = f.pt.clone().addScaledVector(f.right, s * offset);
+        if (track.queryRoad(p.x, p.z, 2).dist > offset - 0.8) { placed = { p, s }; break; }
+      }
+      if (!placed) { tops.push(null); continue; }
+      if (placed.s !== side) { tops.push(null); side = placed.s; } // break the wire across the road
+      const p = placed.p;
+      const gy = roadsideGroundY(track, p.x, p.z, f.pt.y - 0.6);
+      // Skip poles that would float over a drop or be buried in a cliff
+      if (gy > f.pt.y + 6 || gy < f.pt.y - 10) { tops.push(null); continue; }
+      const h = 10.5 + rng() * 1.2;
+      const lean = (rng() - 0.5) * 0.04;
+      window.alignAlong(tmpQ, f.tangent, false);
+      const leanQ = new THREE.Quaternion().setFromAxisAngle(f.tangent, lean);
+      const q = leanQ.multiply(tmpQ.clone());
+      tmpM.compose(new THREE.Vector3(p.x, gy + h * 0.5 - 0.5, p.z), q, new THREE.Vector3(1, h, 1));
+      poleMats.push(tmpM.clone());
+      const armY = gy + h - 1.1;
+      tmpM.compose(new THREE.Vector3(p.x, armY, p.z), q, one);
+      armMats.push(tmpM.clone());
+      const r = f.right;
+      tops.push({
+        a: new THREE.Vector3(p.x + r.x * 0.95, armY + 0.12, p.z + r.z * 0.95),
+        b: new THREE.Vector3(p.x - r.x * 0.95, armY + 0.12, p.z - r.z * 0.95),
+        c: new THREE.Vector3(p.x, gy + h - 0.45, p.z)
+      });
+    }
+
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 0.92 });
+    if (poleMats.length) {
+      const poleGeo = new THREE.CylinderGeometry(0.13, 0.17, 1, 7);
+      const poles = new THREE.InstancedMesh(poleGeo, woodMat, poleMats.length);
+      poleMats.forEach((m, i) => poles.setMatrixAt(i, m));
+      poles.castShadow = !isMobile;
+      track.group.add(poles);
+
+      const armGeo = new THREE.BoxGeometry(2.3, 0.14, 0.14);
+      const arms = new THREE.InstancedMesh(armGeo, woodMat, armMats.length);
+      armMats.forEach((m, i) => arms.setMatrixAt(i, m));
+      track.group.add(arms);
+    }
+
+    // Catenary wires between consecutive poles on the same side
+    const wv = [];
+    const SUB = 10;
+    for (let k = 0; k < tops.length; k++) {
+      const t0 = tops[k], t1 = tops[(k + 1) % tops.length];
+      if (!t0 || !t1) continue;
+      if (t0.c.distanceTo(t1.c) > spacing * 1.8) continue;
+      ['a', 'b', 'c'].forEach((key) => {
+        const A = t0[key], B = t1[key];
+        const sag = 0.55 + A.distanceTo(B) * 0.012;
+        for (let sIdx = 0; sIdx < SUB; sIdx++) {
+          const s0 = sIdx / SUB, s1 = (sIdx + 1) / SUB;
+          const y0 = A.y + (B.y - A.y) * s0 - sag * 4 * s0 * (1 - s0);
+          const y1 = A.y + (B.y - A.y) * s1 - sag * 4 * s1 * (1 - s1);
+          wv.push(A.x + (B.x - A.x) * s0, y0, A.z + (B.z - A.z) * s0,
+                  A.x + (B.x - A.x) * s1, y1, A.z + (B.z - A.z) * s1);
+        }
+      });
+    }
+    if (wv.length) {
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.Float32BufferAttribute(wv, 3));
+      const wires = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x15171a }));
+      track.group.add(wires);
+    }
+  }
+
+  // ---- 2. Trackside billboards on the outside of straights -------------------------------
+  const curv = track.roadTelemetry ? track.roadTelemetry.smoothCurv : null;
+  if (opts.billboards && curv) {
+    const want = opts.billboards;
+    const buckets = new Map();
+    const legMats = [];
+    let placed = 0, tries = 0;
+    const minGap = L / (want * 1.6);
+    // "Straight" is relative: the straightest 40% of this circuit
+    const sortedCurv = Array.from(curv, Math.abs).sort((a, b) => a - b);
+    const straightLimit = Math.max(0.01, sortedCurv[Math.floor(sortedCurv.length * 0.4)]);
+    const used = [];
+    while (placed < want && tries < want * 30) {
+      tries++;
+      const u = rng();
+      const i = Math.floor(u * segs);
+      if (Math.abs(curv[i]) > straightLimit) continue; // straights & gentle bends only
+      if (inAlpineTunnel(track, u)) continue;
+      if (used.some(v => Math.min(Math.abs(v - u), 1 - Math.abs(v - u)) * L < minGap)) continue;
+      const distStart = Math.min(u, 1 - u) * L;
+      if (distStart < 60) continue; // keep the grid clear
+      const f = track.bankFrameAt(u);
+      const s = rng() < 0.5 ? 1 : -1;
+      const off = hw + (opts.billboardOffset || 9.5) + rng() * 3;
+      const p = f.pt.clone().addScaledVector(f.right, s * off);
+      if (track.queryRoad(p.x, p.z, 2).dist < off - 1.0) continue;
+      if (opts.avoid && opts.avoid(p.x, p.z)) continue;
+      const gy = roadsideGroundY(track, p.x, p.z, f.pt.y - 0.6);
+      if (gy > f.pt.y + 5 || gy < f.pt.y - 8) continue;
+      used.push(u);
+      placed++;
+
+      // Face oncoming cars, toed in toward the road
+      const faceDir = f.tangent.clone().negate().addScaledVector(f.right, -s * 0.45).normalize();
+      window.alignAlong(tmpQ, faceDir, false);
+      const boardY = Math.max(gy + 5.2, f.pt.y + 4.2);
+      tmpM.compose(new THREE.Vector3(p.x, boardY, p.z), tmpQ, new THREE.Vector3(9.0, 4.2, 0.25));
+      const mat = getBillboardMaterial(Math.floor(rng() * 6));
+      if (!buckets.has(mat)) buckets.set(mat, []);
+      buckets.get(mat).push(tmpM.clone());
+      const sideV = new THREE.Vector3(1, 0, 0).applyQuaternion(tmpQ);
+      const legH = boardY - gy;
+      [-3.0, 3.0].forEach((lx) => {
+        tmpM.compose(new THREE.Vector3(p.x + sideV.x * lx, gy + legH * 0.5, p.z + sideV.z * lx), tmpQ, new THREE.Vector3(1, legH, 1));
+        legMats.push(tmpM.clone());
+      });
+    }
+    const boardGeo = new THREE.BoxGeometry(1, 1, 1);
+    for (const [mat, list] of buckets) {
+      const g = track.materials.guardrail;
+      // Box faces: +x, -x, +y, -y, +z (front, toward oncoming cars), -z (plain back)
+      const inst = new THREE.InstancedMesh(boardGeo, [g, g, g, g, mat, g], list.length);
+      list.forEach((m, i) => inst.setMatrixAt(i, m));
+      inst.castShadow = !isMobile;
+      track.group.add(inst);
+      if (!controller.nightWindowMaterials.includes(mat)) controller.nightWindowMaterials.push(mat);
+    }
+    if (legMats.length) {
+      const legGeo = new THREE.BoxGeometry(0.28, 1, 0.28);
+      const legs = new THREE.InstancedMesh(legGeo, track.materials.guardrail, legMats.length);
+      legMats.forEach((m, i) => legs.setMatrixAt(i, m));
+      legs.castShadow = !isMobile;
+      track.group.add(legs);
+    }
+  }
+
+  // ---- 3. Floodlight towers behind the barriers ---------------------------------------
+  if (opts.floodlights) {
+    const n = opts.floodlights;
+    const mastMats = [], headMats = [], frameMats = [];
+    const towerH = opts.floodlightHeight || 24;
+    for (let k = 0; k < n; k++) {
+      const u = (k + 0.5) / n;
+      if (inAlpineTunnel(track, u)) continue;
+      const f = track.bankFrameAt(u);
+      const c = curv ? curv[Math.floor(u * segs) % segs] : 0;
+      // Outside of the bend (or alternate on straights)
+      const s = Math.abs(c) > 0.004 ? (c > 0 ? 1 : -1) : (k % 2 ? 1 : -1);
+      let p = null;
+      for (const side of [s, -s]) {
+        const off = hw + (opts.floodlightOffset || 11);
+        const cand = f.pt.clone().addScaledVector(f.right, side * off);
+        if (opts.avoid && opts.avoid(cand.x, cand.z)) continue;
+        if (track.queryRoad(cand.x, cand.z, 2).dist > off - 1.0) { p = { cand, side }; break; }
+      }
+      if (!p) continue;
+      const gy = roadsideGroundY(track, p.cand.x, p.cand.z, f.pt.y - 0.6);
+      if (gy > f.pt.y + 8 || gy < f.pt.y - 10) continue;
+      const topY = Math.max(gy, f.pt.y) + towerH;
+      const h = topY - gy;
+      // Light bank faces the track
+      const toRoad = f.pt.clone().sub(p.cand); toRoad.y = 0; toRoad.normalize();
+      window.alignAlong(tmpQ, toRoad, false);
+      tmpM.compose(new THREE.Vector3(p.cand.x, gy + h * 0.5, p.cand.z), tmpQ, new THREE.Vector3(1, h, 1));
+      mastMats.push(tmpM.clone());
+      tmpM.compose(new THREE.Vector3(p.cand.x, topY + 1.2, p.cand.z), tmpQ, one);
+      frameMats.push(tmpM.clone());
+      // 3 x 2 lamp heads tilted down toward the road
+      const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.5);
+      const headQ = tmpQ.clone().multiply(tilt);
+      const sideV = new THREE.Vector3(1, 0, 0).applyQuaternion(tmpQ);
+      for (let r = 0; r < 2; r++) {
+        for (let cIdx = -1; cIdx <= 1; cIdx++) {
+          const hp = new THREE.Vector3(p.cand.x, topY + 0.6 + r * 1.2, p.cand.z)
+            .addScaledVector(sideV, cIdx * 1.25)
+            .addScaledVector(toRoad, 0.45);
+          tmpM.compose(hp, headQ, one);
+          headMats.push(tmpM.clone());
+        }
+      }
+    }
+    if (mastMats.length) {
+      const mastGeo = new THREE.CylinderGeometry(0.28, 0.42, 1, 8);
+      const masts = new THREE.InstancedMesh(mastGeo, track.materials.guardrail, mastMats.length);
+      mastMats.forEach((m, i) => masts.setMatrixAt(i, m));
+      masts.castShadow = !isMobile;
+      track.group.add(masts);
+      const frameGeo = new THREE.BoxGeometry(4.2, 2.8, 0.2);
+      const frames = new THREE.InstancedMesh(frameGeo, track.materials.guardrail, frameMats.length);
+      frameMats.forEach((m, i) => frames.setMatrixAt(i, m));
+      track.group.add(frames);
+      const headGeo = new THREE.BoxGeometry(1.0, 0.9, 0.35);
+      const headMat = new THREE.MeshStandardMaterial({
+        color: 0xdfe6ee,
+        emissive: 0xfff4e0,
+        emissiveIntensity: 0.03,
+        roughness: 0.3,
+        metalness: 0.4
+      });
+      headMat.userData.baseGlow = 5.0;
+      controller.nightWindowMaterials.push(headMat);
+      const heads = new THREE.InstancedMesh(headGeo, headMat, headMats.length);
+      headMats.forEach((m, i) => heads.setMatrixAt(i, m));
+      track.group.add(heads);
+    }
+  }
+  controller.setTimeOfDay(track.timeOfDay || 'noon');
+}
+
 window.TrackAssets = TrackAssets;
 window.TrackScenery = {
   hash2,
@@ -3204,5 +3558,11 @@ window.TrackScenery = {
   buildNeoTokyoCityscape,
   buildNeoTokyoBillboards,
   buildDetailedSuspensionBridge,
-  buildDistantHorizonScenery
+  buildDistantHorizonScenery,
+  buildRoadsideInfrastructure,
+  getBillboardMaterial,
+  mergeBoxIntoArrays,
+  createSkyscraperFacadeMaterial,
+  applyHorizonHazeShader,
+  sampleRoadsideSpot
 };
