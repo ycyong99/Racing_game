@@ -6,7 +6,7 @@
  */
 
 // v10: Horizontal OBB rival collision & road-surface floor clamping + Stage 3 scenery
-const CACHE_NAME = 'apex-racer-v11';
+const CACHE_NAME = 'apex-racer-v12';
 
 // Precached for offline play. HDR skies (1-5 MB each), car models (0.3-1.6 MB each), and Stage 3
 // track textures/scenery GLBs are cached on first use so phones only store the _lo tier they load.

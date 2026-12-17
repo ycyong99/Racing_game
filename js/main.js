@@ -170,6 +170,7 @@ class GameEngine {
     this.camera.position.copy(this.cameraCurrentPos);
 
     // 10. Start Loop
+    this.initShaderWarmup();
     this.isRunning = true;
 
     // Every new game opens on the Race Setup screen (car, track, time, grid size); the start
@@ -1198,12 +1199,97 @@ class GameEngine {
     }
   }
 
+  // ---------------------------------------------------------------------------------------
+  // Shader warm-up
+  // The first time a material is drawn, its shader is compiled and the page freezes until the
+  // graphics driver finishes: about 0.1 s each on Windows, and a race needs ~100 of them, so the
+  // game used to lock up for 10-20 s while cars, sky and scenery arrived. New shaders are now
+  // compiled in the background (renderer.compileAsync, which uses KHR_parallel_shader_compile)
+  // and the game holds its frame until they are ready, so the menus never freeze.
+  // A check runs whenever something is added to the scene, a light is switched, or the sky/fog or
+  // graphics settings change. Outside a race it also runs every 2 s as a catch-all (e.g. a material
+  // swapped in place); a full check costs ~7 ms on desktop, too much to repeat while racing.
+  // ---------------------------------------------------------------------------------------
+  initShaderWarmup() {
+    this.warm = { version: 1, checkedVersion: 0, key: '', timer: 0, pending: false, since: 0, lights: [] };
+    const warm = this.warm;
+    const add = THREE.Object3D.prototype.add;
+    THREE.Object3D.prototype.add = function (...objects) {
+      warm.version++;
+      return add.apply(this, objects);
+    };
+    const el = document.createElement('div');
+    el.id = 'shader-warmup-status';
+    el.textContent = 'Preparing graphics\u2026';
+    el.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;' +
+      'padding:6px 14px;border-radius:14px;background:rgba(5,8,14,0.72);color:#cfe9ff;' +
+      'font:600 13px/1.2 system-ui,sans-serif;letter-spacing:0.04em;pointer-events:none;display:none';
+    document.body.appendChild(el);
+    this.warm.el = el;
+  }
+
+  // Everything other than the materials themselves that changes which shaders are needed
+  shaderStateKey() {
+    const w = this.warm, sc = this.scene;
+    let k = (sc.environment ? sc.environment.uuid : '-') + (sc.fog ? (sc.fog.isFogExp2 ? 'e' : 'f') : 'n') +
+      (this.renderer.shadowMap.enabled ? 'S' : 's') + this.renderer.toneMapping +
+      (this.postprocessing && this.postprocessing.sceneTarget() ? 'P' : 'p') + '|';
+    for (let i = 0; i < w.lights.length; i++) {
+      const l = w.lights[i];
+      let o = l, root = l;
+      for (; o; o = o.parent) { if (!o.visible) break; root = o; }
+      if (!o && root === sc) k += l.castShadow ? l.type[0] + '*' : l.type[0];
+    }
+    return k;
+  }
+
+  // Returns true while new shaders are still compiling (the frame should not be drawn yet)
+  updateShaderWarmup(dt) {
+    const w = this.warm;
+    if (!w) return false;
+    if (w.pending) {
+      if (performance.now() - w.since > 300) w.el.style.display = 'block';
+      return true;
+    }
+    w.el.style.display = 'none';
+    if (w.version !== w.checkedVersion) {
+      w.lights.length = 0;
+      this.scene.traverse(o => { if (o.isLight && !o.isAmbientLight && !o.isHemisphereLight) w.lights.push(o); });
+    }
+    const st = this.raceState && this.raceState.status;
+    if (st !== 'RACING' && st !== 'FREEROAM') w.timer -= dt;
+    const key = this.shaderStateKey();
+    if (w.version === w.checkedVersion && key === w.key && w.timer > 0) return false;
+    w.checkedVersion = w.version;
+    w.key = key;
+    w.timer = 2.0;
+
+    const r = this.renderer;
+    const before = r.info.programs.length;
+    const prevTarget = r.getRenderTarget();
+    r.setRenderTarget(this.postprocessing ? this.postprocessing.sceneTarget() : null);
+    const ready = r.compileAsync(this.scene, this.camera);
+    r.setRenderTarget(prevTarget);
+    if (r.info.programs.length === before) return false; // nothing new to build
+
+    w.pending = true;
+    w.since = performance.now();
+    const token = (w.token = (w.token || 0) + 1);
+    const done = () => { if (w.token === token) w.pending = false; };
+    ready.then(done);
+    setTimeout(done, 20000); // never hold the game for long, whatever happens
+    return true;
+  }
+
   animate() {
     if (!this.isRunning) return;
     requestAnimationFrame(() => this.animate());
 
     this.timer.update();
     const dt = Math.min(0.045, this.timer.getDelta());
+
+    // Hold the game (logic and drawing) while new shaders compile in the background
+    if (this.updateShaderWarmup(dt)) return;
 
     // 1. Process Input
     window.Input.update();

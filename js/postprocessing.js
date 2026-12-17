@@ -166,6 +166,12 @@ class PostProcessingManager {
     this.speedBlurPass.uniforms.strength.value = this.blurLevel;
   }
 
+  // Where the scene itself is drawn: the composer's HDR buffer, or the screen (null). Shaders are
+  // built differently for each (tone mapping, colour space), so warm-up must compile for the right one.
+  sceneTarget() {
+    return (this.isSupported && this.isEnabled && this.composer) ? this.composer.readBuffer : null;
+  }
+
   render() {
     if (this.isSupported && this.isEnabled && this.composer) {
       this.composer.render();
