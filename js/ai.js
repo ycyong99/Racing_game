@@ -16,6 +16,51 @@ const RIVAL_ROSTER = [
   { name: "Silver Arrow", color: 0xe2e8f0, aggression: 0.94 }
 ];
 
+// Rival skill: 0 = Rookie ... 1 = Legend. Saved with the other settings.
+const AI_SKILL_KEY = 'antigravity_ai_skill';
+const AI_SKILL_DEFAULT = 50;
+
+// Skill tiers shown in Settings (percent thresholds)
+const AI_SKILL_TIERS = [
+  { min: 0,  name: 'Rookie',  desc: 'Slow and forgiving. Brakes early, makes mistakes and waits for you.' },
+  { min: 20, name: 'Amateur', desc: 'Steady club racers. Some mistakes, a little catch-up when you get away.' },
+  { min: 40, name: 'Pro',     desc: 'Brake late, carry real corner speed and chase you down after you pass.' },
+  { min: 60, name: 'Expert',  desc: 'Fast, rarely wrong. They defend the inside and fight back hard.' },
+  { min: 80, name: 'Legend',  desc: 'Near-perfect lines and late braking. Relentless catch-up: every lap is a fight.' }
+];
+function aiSkillTier(pct) {
+  let t = AI_SKILL_TIERS[0];
+  AI_SKILL_TIERS.forEach(x => { if (pct >= x.min) t = x; });
+  return t;
+}
+
+// Curvature of the circuit as 1/R (per metre), sampled every ~4 m and cached on the track.
+// RaceTrack.calculateCurvature() is unitless, so rivals could not tell a hairpin from a kink.
+// The window is about a road width long: a driver straightens the corner by using the whole road.
+function getCurvatureProfile(track) {
+  if (track._aiCurv && track._aiCurv.curve === track.curve) return track._aiCurv;
+  const L = track.trackLength || track.curve.getLength();
+  const N = Math.max(64, Math.round(L / 4));
+  const step = L / N;
+  const head = new Float32Array(N);
+  const t = new THREE.Vector3();
+  for (let i = 0; i < N; i++) {
+    track.curve.getTangentAt(i / N, t);
+    head[i] = Math.atan2(t.x, t.z);
+  }
+  const half = Math.max(2, Math.round(Math.max(16, (track.roadWidth || 16) * 1.3) / step / 2));
+  const k = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    let dh = head[(i + half) % N] - head[(i - half + N) % N];
+    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    k[i] = Math.abs(dh) / (2 * half * step);
+  }
+  track._aiCurv = { curve: track.curve, N, step, k };
+  return track._aiCurv;
+}
+
+const smooth01 = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+
 class AIRacer {
   constructor(options = {}) {
     this.scene = options.scene;
@@ -27,6 +72,7 @@ class AIRacer {
     this.initialLaneOffset = this.laneOffset;
     this.aggression = options.aggression || 1.0;
     this.maxLaneOffset = 4.8;
+    this.skill = (options.skill !== undefined) ? options.skill : AI_SKILL_DEFAULT / 100;
     this.rollPersonality();
 
     // AI 3D Car Model
@@ -64,27 +110,74 @@ class AIRacer {
     }
   }
 
-  // Individual driving style. The roster's aggression sets the driver's general level; every race
-  // re-rolls the details so the field never settles into the same nose-to-tail train.
+  // Individual driving style. Each race re-rolls the details so the field never settles into
+  // the same nose-to-tail train; the skill setting then scales how good the whole field is.
   rollPersonality() {
-    const rand = (min, max) => min + Math.random() * (max - min);
-    const a = this.aggression;
+    const r = () => Math.random();
+    this.traits = { pace: r(), grip: r(), brake: r(), launch: r(), line: r(), bias: r(), lane: r(),
+                    wobble: r(), freq: r(), phase: r(), mistakes: r(), bold: r(), defend: r() };
+    this.applySkill();
+  }
+
+  setSkill(skill) {
+    this.skill = Math.max(0, Math.min(1, skill));
+    this.applySkill();
+  }
+
+  applySkill() {
+    const t = this.traits;
+    const s = this.skill;
+    const lerp = (a, b, x) => a + (b - a) * x;
+    const spread = this.aggression - 1; // roster rank: -0.06 (back markers) .. +0.05 (front runners)
     this.style = {
-      topSpeedKmh: 300 * (1 + (a - 1) * 0.6) + rand(-8, 8), // roster ranks the field without splitting it apart
-      cornerSkill: rand(0.95, 1.05) * (0.96 + (a - 0.94) * 0.45), // higher = carries more speed through bends
-      minCornerKmh: rand(126, 144),
-      brakeLookaheadM: rand(55, 120),     // how early they react to the next corner
-      accelRate: rand(7.5, 11.0) * a,
-      launchDelay: rand(0.08, 0.55),      // reaction time off the line (s)
-      lineCommit: rand(0.5, 1.0),         // how fully they use outside-apex-outside
-      laneBias: rand(-0.65, 0.65),        // preferred side of the road (fraction of usable width)
-      laneChangeRate: rand(2.4, 4.2),     // m/s sideways
-      paceWobble: rand(0.012, 0.045),     // lap-to-lap inconsistency
-      paceFreq: rand(0.12, 0.35),
-      pacePhase: rand(0, Math.PI * 2),
-      mistakesPerMin: rand(0.2, 1.2) / a,
-      boldness: Math.min(1, Math.max(0, (a - 0.92) * 6 + rand(-0.2, 0.2))) // keeps attacking vs. sits behind
+      // Player car: 365 km/h, 415 on nitro, ~1.35 g of grip
+      topSpeedKmh: lerp(255, 356, s) * (1 + spread * 0.5) + lerp(-6, 6, t.pace),
+      gripMs2: lerp(7.0, 12.2, s) * (1 + spread * 0.8) * lerp(0.97, 1.03, t.grip), // lateral grip in corners
+      brakeMs2: lerp(6.5, 14, s) * lerp(0.92, 1.08, t.brake),                    // how late they brake
+      accelMs2: lerp(6.2, 10.5, s) * (1 + spread),
+      launchDelay: lerp(0.06, 0.25, t.launch) + (1 - s) * lerp(0.1, 0.45, t.launch),
+      lineCommit: lerp(0.35, 1.0, s) * lerp(0.8, 1.0, t.line),  // how fully they use outside-apex-outside
+      laneBias: lerp(-0.65, 0.65, t.bias) * (1 - 0.5 * s),        // preferred side of the road
+      laneChangeRate: lerp(2.4, 3.6, t.lane) + 1.6 * s,           // m/s sideways
+      paceWobble: lerp(0.008, 0.03, t.wobble) * (1.6 - s),        // lap-to-lap inconsistency
+      paceFreq: lerp(0.12, 0.35, t.freq),
+      pacePhase: t.phase * Math.PI * 2,
+      mistakesPerMin: (0.1 + 1.8 * Math.pow(1 - s, 1.5)) * lerp(0.6, 1.4, t.mistakes) / this.aggression,
+      boldness: Math.max(0, Math.min(1, 0.15 + 0.75 * s + spread * 3 + lerp(-0.15, 0.15, t.bold))),
+      defend: s < 0.35 ? 0 : Math.max(0, Math.min(1, (s - 0.35) / 0.65 + lerp(-0.1, 0.1, t.defend))),
+      catchUp: 0.03 + 0.11 * s,           // most extra pace when far behind the player
+      easeOff: 0.12 * Math.pow(1 - s, 1.5) // most pace given up when far ahead of the player
     };
+    this.buildSpeedProfile();
+  }
+
+  // Fastest speed (as v^2) at each point of the lap: the corner limit v^2 = grip * R, then a
+  // backward pass so the driver is already braking for the next corner when they get there.
+  buildSpeedProfile() {
+    if (!this.track || !this.track.curve) { this.speedProfile = null; return; }
+    const P = getCurvatureProfile(this.track);
+    const st = this.style;
+    const N = P.N;
+    const v2 = new Float32Array(N);
+    const vMax2 = 130 * 130;
+    for (let i = 0; i < N; i++) v2[i] = Math.min(vMax2, st.gripMs2 / Math.max(P.k[i], 1e-5));
+    const dv2 = 2 * st.brakeMs2 * P.step;
+    for (let pass = 0; pass < 2; pass++) { // closed circuit: the second pass carries braking across the line
+      for (let i = N - 1; i >= 0; i--) {
+        const next = v2[(i + 1) % N] + dv2;
+        if (next < v2[i]) v2[i] = next;
+      }
+    }
+    this.speedProfile = v2;
+  }
+
+  speedLimitAt(u) {
+    const v2 = this.speedProfile;
+    const N = v2.length;
+    const x = (((u % 1) + 1) % 1) * N;
+    const i = Math.floor(x) % N;
+    const f = x - Math.floor(x);
+    return Math.sqrt(v2[i] * (1 - f) + v2[(i + 1) % N] * f);
   }
 
   reset(startU, laneOffset) {
@@ -99,6 +192,9 @@ class AIRacer {
     this.mistakeTimer = 0;
     this.overtakeSide = 0;
     this.overtakeTimer = 0;
+    this.defendTimer = 0;
+    this.defendCooldown = 0;
+    this.catchUpBoost = 0;
     this.rollPersonality();
 
     if (!this.track || !this.track.curve) return;
@@ -113,32 +209,45 @@ class AIRacer {
     }
   }
 
-  update(dt, playerCar, otherAIs) {
+  update(dt, playerCar, otherAIs, playerDistance) {
     if (!this.track || !this.track.curve) return;
+    if (!this.speedProfile || this._profileCurve !== this.track.curve) {
+      this.buildSpeedProfile();
+      this._profileCurve = this.track.curve;
+    }
 
     const st = this.style;
     const L = this.track.trackLength || 2500;
     this.raceTime += dt;
     const w = this.maxLaneOffset;
     const curvAt = (u) => (this.track.calculateCurvature ? this.track.calculateCurvature(((u % 1.0) + 1.0) % 1.0) : 0);
-
-    // 1. Cornering speed: each driver reads the road at their own braking distance and carries
-    //    speed according to their skill, so they arrive at and leave corners at different paces
     const cNow = curvAt(this.progressU);
-    const cAhead = curvAt(this.progressU + st.brakeLookaheadM / L);
-    const cornerC = Math.max(Math.abs(cAhead), Math.abs(cNow) * 0.8);
+    const cAhead = curvAt(this.progressU + 60 / L);
+
+    // 1. Race craft against the player: a rival that falls behind digs deeper (catch-up); a weak
+    //    rival that gets away eases off so the race stays close. Both grow with the gap.
+    let boost = 0;
+    if (playerDistance !== undefined && playerDistance !== null && this.raceTime > 4) {
+      const gap = playerDistance - this.totalDistance; // > 0: the player is ahead of us
+      boost = gap > 0 ? st.catchUp * smooth01(gap / 180) : -st.easeOff * smooth01(-gap / 220);
+    }
+    this.catchUpBoost += (boost - this.catchUpBoost) * Math.min(1, dt * 0.8); // no sudden surges
+    const m = 1 + this.catchUpBoost;
+
+    // Speed: the braking-aware limit a little ahead (reaction), capped by top speed
     const pace = 1.0 + st.paceWobble * Math.sin(this.raceTime * st.paceFreq + st.pacePhase);
-    // Street circuits have tight 90-degree corners: they set a lower floor for corner speed
-    this.targetSpeedKmh = Math.max(st.minCornerKmh * st.cornerSkill * (this.track.aiCornerSpeedScale || 1),
-                                   st.topSpeedKmh * pace - cornerC * 3800 / st.cornerSkill);
+    const vTop = st.topSpeedKmh / 3.6 * m * pace;
+    const lookU = this.progressU + (4 + this.speedMs * 0.12) / L;
+    let targetMs = Math.min(vTop, this.speedLimitAt(lookU) * m);
 
     // Occasional driver error: lifts or runs a little wide for a moment
     if (this.mistakeTimer > 0) {
       this.mistakeTimer -= dt;
-      this.targetSpeedKmh *= 0.78;
+      targetMs *= 0.8;
     } else if (this.raceTime > 5 && Math.random() < (st.mistakesPerMin / 60) * dt) {
       this.mistakeTimer = 0.5 + Math.random() * 0.9;
     }
+    this.targetSpeedKmh = targetMs * 3.6;
 
     // 2. Personal racing line: outside on the approach, clip the apex, plus a preferred side.
     //    Positive curvature turns toward negative lane offset (see RaceTrack.calculateCurvature).
@@ -166,8 +275,8 @@ class AIRacer {
 
     if (this.overtakeTimer > 0) this.overtakeTimer -= dt;
     if (blocker) {
-      // Slipstream tow
-      this.targetSpeedKmh *= 1.0 + 0.04 * (1 - blockerAhead / 30);
+      // Slipstream tow (skilled drivers use it better)
+      this.targetSpeedKmh *= 1.0 + (0.03 + 0.03 * this.skill) * (1 - blockerAhead / 30);
       if (this.overtakeTimer <= 0) {
         // Pick the side with more road, nudged by our own preference
         const roomPlus = w - (this.laneOffset + blockerLateral);
@@ -185,6 +294,24 @@ class AIRacer {
     } else if (this.overtakeTimer > 0) {
       // Finish the move before drifting back to our line
       laneTarget = this.laneOffset + this.overtakeSide * 0.5;
+    }
+
+    // Defending: a skilled rival with the player right behind covers the player's line.
+    // One move, then hold it, then a cool-down: no weaving.
+    if (this.defendCooldown > 0) this.defendCooldown -= dt;
+    if (this.defendTimer > 0) {
+      this.defendTimer -= dt;
+      laneTarget = this.defendLane;
+      if (this.defendTimer <= 0) this.defendCooldown = 3 + Math.random() * 2;
+    } else if (playerCar && st.defend > 0 && !blocker && this.defendCooldown <= 0 && this.raceTime > 6) {
+      const to = playerCar.position.clone().sub(this.position);
+      const behind = -to.dot(forward);
+      const lat = to.dot(laneRight);
+      const closing = playerCar.speedKmh > this.speedKmh - 5;
+      if (behind > 3 && behind < 24 && Math.abs(lat) < 5.5 && closing && Math.random() < st.defend * dt * 1.5) {
+        this.defendLane = Math.max(-w, Math.min(w, this.laneOffset + lat * (0.5 + 0.4 * st.defend)));
+        this.defendTimer = 1.6 + st.defend * 1.2;
+      }
     }
 
     laneTarget = Math.max(-w, Math.min(w, laneTarget));
@@ -211,10 +338,15 @@ class AIRacer {
     }
 
     // 4. Accelerate / brake towards target speed (after each driver's own launch reaction)
-    if (this.raceTime < st.launchDelay) this.targetSpeedKmh = 0;
-    const targetMs = this.targetSpeedKmh / 3.6;
-    const accelRate = (this.speedMs < targetMs) ? st.accelRate * 0.1 : 1.6; // per-second lerp factors
-    this.speedMs += (targetMs - this.speedMs) * Math.min(1.0, accelRate * dt);
+    let target = this.targetSpeedKmh / 3.6;
+    if (this.raceTime < st.launchDelay) target = 0;
+    if (this.speedMs < target) {
+      // Engine pull fades towards top speed, like the player's car
+      const pull = Math.max(0.08, 1 - Math.pow(this.speedMs / (st.topSpeedKmh / 3.6 * m * 1.08), 2));
+      this.speedMs = Math.min(target, this.speedMs + st.accelMs2 * m * pull * dt);
+    } else {
+      this.speedMs = Math.max(target, this.speedMs - st.brakeMs2 * 1.25 * m * dt);
+    }
     this.speedKmh = this.speedMs * 3.6;
 
     // 5. Advance spline position
@@ -403,6 +535,12 @@ class AIManager {
     } catch (e) {}
 
     this.rivalCount = savedCount;
+    this.skillPct = AI_SKILL_DEFAULT;
+    try {
+      const storedSkill = parseInt(localStorage.getItem(AI_SKILL_KEY), 10);
+      if (!isNaN(storedSkill)) this.skillPct = Math.max(0, Math.min(100, storedSkill));
+    } catch (e) {}
+    this.playerDistance = null;
     this.initRivals(this.rivalCount);
     this.resetAll();
   }
@@ -421,6 +559,7 @@ class AIManager {
         name: cfg.name,
         color: cfg.color,
         aggression: cfg.aggression,
+        skill: this.skillPct / 100,
         modelId: RIVAL_MODELS[i % RIVAL_MODELS.length] // cycle through the detailed models
       });
       this.rivals.push(racer);
@@ -435,6 +574,13 @@ class AIManager {
 
     this.initRivals(this.rivalCount);
     this.resetAll();
+  }
+
+  // 0-100: how fast, clever and competitive the rivals are. Applies at once, even mid-race.
+  setSkill(pct) {
+    this.skillPct = Math.max(0, Math.min(100, Math.round(pct)));
+    try { localStorage.setItem(AI_SKILL_KEY, String(this.skillPct)); } catch (e) {}
+    this.rivals.forEach(r => r.setSkill(this.skillPct / 100));
   }
 
   setTrack(newTrack) {
@@ -470,7 +616,7 @@ class AIManager {
 
   update(dt, playerCar) {
     this.rivals.forEach(r => {
-      r.update(dt, playerCar, this.rivals);
+      r.update(dt, playerCar, this.rivals, this.playerDistance);
     });
   }
 
@@ -483,6 +629,7 @@ class AIManager {
    * Calculate race standings: returns array sorted by race progress
    */
   getLeaderboard(playerTotalDist) {
+    this.playerDistance = playerTotalDist; // rivals race against this
     const list = [
       { name: "Player", distance: playerTotalDist, isPlayer: true }
     ];
@@ -508,3 +655,4 @@ class AIManager {
 }
 
 window.AIManager = AIManager;
+window.aiSkillTier = aiSkillTier;

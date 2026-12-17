@@ -1521,3 +1521,25 @@ body.tilt-ready.control-tilt-full .touch-pedal {
 .credits-note a {
   color: #7fe9d6;
 }
+
+/* Rival skill slider: green (easy) to red (hard) */
+.ai-skill-slider {
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%);
+  opacity: 0.9;
+}
+.slider-end-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+.ai-skill-badge {
+  min-width: 96px;
+}
+.ai-skill-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.6);
+  margin-top: 8px;
+}

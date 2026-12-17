@@ -163,6 +163,7 @@ class GameEngine {
     this.bindEvents();
     this.initSavedRecords();
     this.syncCompetitorUI();
+    this.syncRivalSkillUI();
     this.applySavedGraphicsQuality();
 
     // 9. Position Camera Initially
@@ -963,6 +964,16 @@ class GameEngine {
       });
     });
 
+    // Rival skill slider and presets (Settings Modal)
+    const skillSlider = document.getElementById('slider-ai-skill');
+    if (skillSlider) {
+      skillSlider.addEventListener('input', (e) => this.setRivalSkill(parseInt(e.target.value, 10), false));
+      skillSlider.addEventListener('change', (e) => this.setRivalSkill(parseInt(e.target.value, 10), true));
+    }
+    document.querySelectorAll('.btn-ai-skill').forEach(btn => {
+      btn.addEventListener('click', () => this.setRivalSkill(parseInt(btn.getAttribute('data-skill'), 10), true));
+    });
+
     // Grid Size Buttons (Settings Modal)
     const rivalBtns = document.querySelectorAll('.btn-rivals-opt');
     rivalBtns.forEach(btn => {
@@ -1089,6 +1100,29 @@ class GameEngine {
         this.hud.showToast(`GRID SIZE: ${this.raceState.totalRacers} CARS (${this.aiManager.rivals.length} RIVALS)`);
       }
     }
+  }
+
+  setRivalSkill(pct, announce) {
+    if (!this.aiManager) return;
+    this.aiManager.setSkill(pct);
+    this.syncRivalSkillUI();
+    if (announce && this.hud && window.aiSkillTier) {
+      this.hud.showToast(`RIVALS: ${window.aiSkillTier(this.aiManager.skillPct).name.toUpperCase()} (${this.aiManager.skillPct}%)`);
+    }
+  }
+
+  syncRivalSkillUI() {
+    const pct = this.aiManager ? this.aiManager.skillPct : 50;
+    const tier = window.aiSkillTier ? window.aiSkillTier(pct) : { name: 'Pro', desc: '' };
+    const slider = document.getElementById('slider-ai-skill');
+    const badge = document.getElementById('val-ai-skill');
+    const desc = document.getElementById('ai-skill-desc');
+    if (slider) slider.value = pct;
+    if (badge) badge.innerText = `${tier.name.toUpperCase()} ${pct}%`;
+    if (desc) desc.innerText = tier.desc;
+    document.querySelectorAll('.btn-ai-skill').forEach(b => {
+      b.classList.toggle('selected', window.aiSkillTier && window.aiSkillTier(parseInt(b.getAttribute('data-skill'), 10)).name === tier.name);
+    });
   }
 
   syncCompetitorUI() {

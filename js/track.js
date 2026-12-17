@@ -213,7 +213,6 @@ class RaceTrack {
       this.trackTagline = "Night Street Circuit • 4.8 KM";
       this.roadWidth = 13.0;
       this.bankScale = 0.03; // street corners: a touch of camber (under 2 degrees), no banking
-      this.aiCornerSpeedScale = 0.62; // rivals slow to ~80-90 km/h for the 90-degree corners
       this.initSingaporeSpline();
       this.buildSingaporeMaterials();
       this.buildRoadMesh();

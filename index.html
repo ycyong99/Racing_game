@@ -445,6 +445,27 @@
           </div>
         </div>
 
+        <!-- Rival AI skill: speed, race craft and catch-up (Adjustable) -->
+        <div class="setting-group" style="grid-column: 1 / -1;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div class="setting-label">Rival Skill &amp; Competitiveness</div>
+            <span class="slider-val-badge ai-skill-badge" id="val-ai-skill">PRO 50%</span>
+          </div>
+          <div class="slider-container">
+            <span class="slider-end-label">Easy</span>
+            <input type="range" min="0" max="100" step="5" value="50" class="setting-slider ai-skill-slider" id="slider-ai-skill" aria-label="Rival skill">
+            <span class="slider-end-label">Hard</span>
+          </div>
+          <div class="setting-btn-group" style="margin-top: 4px;">
+            <button class="btn-option btn-ai-skill" data-skill="10">Rookie</button>
+            <button class="btn-option btn-ai-skill" data-skill="30">Amateur</button>
+            <button class="btn-option btn-ai-skill selected" data-skill="50">Pro</button>
+            <button class="btn-option btn-ai-skill" data-skill="70">Expert</button>
+            <button class="btn-option btn-ai-skill" data-skill="90">Legend</button>
+          </div>
+          <div class="ai-skill-desc" id="ai-skill-desc">Brake late, carry real corner speed and chase you down after you pass.</div>
+        </div>
+
         <!-- Speed Unit -->
         <div class="setting-group">
           <div class="setting-label">Speedometer Unit</div>
