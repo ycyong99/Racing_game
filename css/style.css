@@ -878,17 +878,6 @@ html, body {
   100% { opacity: 0; transform: translateY(-10px); }
 }
 
-/* ==========================================================================
-   Track & Time Selection Modal Styles
-   ========================================================================== */
-
-.race-select-card {
-  max-width: 820px !important;
-  width: 95% !important;
-  max-height: 90vh;
-  overflow-y: auto;
-}
-
 .hud-btn.highlight {
   border-color: #00ffcc;
   color: #00ffcc;
@@ -911,337 +900,59 @@ html, body {
   box-shadow: 0 0 14px rgba(255, 80, 80, 0.35);
 }
 
-.selection-section {
-  margin-bottom: 22px;
-}
-
-.section-heading {
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 1.5px;
-  color: rgba(255, 255, 255, 0.7);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  text-transform: uppercase;
-}
-
-.step-num {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #00ffcc;
-  color: #0a0e18;
-  font-size: 11px;
-  font-weight: 900;
-}
-
-/* Track Selection Grid */
-.track-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-}
-
-@media (max-width: 1180px) {
-  .track-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 768px) {
-  .track-grid {
-    grid-template-columns: 1fr;
-  }
-  .time-grid {
-    grid-template-columns: 1fr !important;
-  }
-}
-
-.track-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
-  padding: 16px;
-  cursor: pointer;
-  transition: all 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.track-card:hover {
-  border-color: rgba(0, 255, 204, 0.6);
-  background: rgba(0, 255, 204, 0.06);
-  transform: translateY(-3px);
-}
-
-.track-card.selected {
-  border-color: #00ffcc;
-  background: linear-gradient(180deg, rgba(0, 255, 204, 0.14) 0%, rgba(0, 255, 204, 0.02) 100%);
-  box-shadow: 0 0 22px rgba(0, 255, 204, 0.35);
-}
-
-.track-card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-
-.track-badge {
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 1.5px;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: rgba(0, 255, 204, 0.18);
-  color: #00ffcc;
-}
-
-.track-badge.canyon {
-  background: rgba(255, 120, 30, 0.22);
-  color: #ff9944;
-}
-
-.track-badge.city {
-  background: rgba(180, 0, 255, 0.22);
-  color: #d866ff;
-}
-
-.track-badge.street {
-  background: rgba(255, 40, 80, 0.22);
-  color: #ff5c7a;
-}
-
-.track-length {
-  font-family: 'Consolas', monospace;
-  font-size: 11px;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.track-name {
-  font-size: 15px;
-  font-weight: 800;
-  color: #ffffff;
-  margin-bottom: 6px;
-}
-
-.track-desc {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.62);
-  line-height: 1.4;
-  margin-bottom: 12px;
-  flex: 1;
-}
-
-.track-features {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.track-features span {
-  font-size: 10px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.06);
-  padding: 2px 6px;
-  border-radius: 4px;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-/* Time Selection Grid */
-.time-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-}
-
-.time-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-  padding: 16px 14px;
-  cursor: pointer;
-  transition: all 0.22s ease;
-  text-align: center;
-}
-
-.time-card:hover {
-  border-color: rgba(255, 170, 0, 0.6);
-  background: rgba(255, 170, 0, 0.06);
-  transform: translateY(-3px);
-}
-
-.time-card.selected {
-  border-color: #ffaa00;
-  background: linear-gradient(180deg, rgba(255, 170, 0, 0.18) 0%, rgba(255, 170, 0, 0.03) 100%);
-  box-shadow: 0 0 20px rgba(255, 170, 0, 0.35);
-}
-
-.time-icon {
-  font-size: 28px;
-  margin-bottom: 6px;
-}
-
-.time-name {
-  font-size: 15px;
-  font-weight: 900;
-  letter-spacing: 1.5px;
-  color: #ffffff;
-}
-
-.time-time {
-  font-family: 'Consolas', monospace;
-  font-size: 11px;
-  font-weight: 700;
-  color: #ffaa00;
-  margin: 3px 0 6px 0;
-}
-
-.time-desc {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.62);
-  line-height: 1.35;
-}
-
 .pulse-btn {
   box-shadow: 0 0 16px rgba(0, 255, 204, 0.5);
   animation: pulse 1.8s infinite alternate;
 }
 
-/* Grid Size Competitors Selector */
-/* Car picker (Race Setup) */
-.car-pick-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 10px;
+/* Settings page: scrolls inside the window, buttons stay in view at the bottom.
+   As the Race Setup page (start of a new game) it leads with START RACE. */
+#settings-modal .modal-card {
+  max-width: 680px;
+  max-height: 92vh;
+  overflow-y: auto;
+  padding-bottom: 0;
 }
 
-@media (max-width: 1180px) {
-  .car-pick-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
+.settings-actions {
+  position: sticky;
+  bottom: 0;
+  align-items: center;
+  margin: 0 -32px;
+  padding: 16px 32px;
+  background: linear-gradient(180deg, rgba(13, 18, 30, 0.85) 0%, #0d121e 35%);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.settings-hint {
+  margin-right: auto;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.settings-hint kbd {
+  background: rgba(255, 255, 255, 0.15);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+#settings-modal .title-setup,
+#settings-modal.setup-mode .title-settings,
+#settings-modal #btn-start-race,
+#settings-modal.setup-mode #btn-resume,
+#settings-modal.setup-mode #btn-restart-race {
+  display: none;
+}
+
+#settings-modal.setup-mode .title-setup,
+#settings-modal.setup-mode #btn-start-race {
+  display: inline-block;
 }
 
 @media (max-width: 600px) {
-  .car-pick-grid {
-    grid-template-columns: repeat(2, 1fr);
+  .settings-hint {
+    display: none;
   }
-}
-
-.car-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-  padding: 12px 8px;
-  cursor: pointer;
-  transition: all 0.22s ease;
-  text-align: center;
-  color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: center;
-  justify-content: center;
-  font-family: inherit;
-}
-
-.car-card:hover {
-  border-color: rgba(0, 255, 204, 0.6);
-  background: rgba(0, 255, 204, 0.06);
-  transform: translateY(-2px);
-}
-
-.car-card.selected {
-  border-color: #00ffcc;
-  background: linear-gradient(180deg, rgba(0, 255, 204, 0.18) 0%, rgba(0, 255, 204, 0.03) 100%);
-  box-shadow: 0 0 18px rgba(0, 255, 204, 0.35);
-}
-
-.car-card-name {
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.8px;
-  color: #00ffcc;
-}
-
-.car-card-sub {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.65);
-}
-
-.car-paint-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 12px;
-}
-
-.car-paint-label {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 1.5px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.grid-size-btn-group {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-}
-
-@media (max-width: 600px) {
-  .grid-size-btn-group {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-.grid-size-card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-  padding: 12px 10px;
-  cursor: pointer;
-  transition: all 0.22s ease;
-  text-align: center;
-  color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: center;
-  justify-content: center;
-}
-
-.grid-size-card:hover {
-  border-color: rgba(0, 255, 204, 0.6);
-  background: rgba(0, 255, 204, 0.06);
-  transform: translateY(-2px);
-}
-
-.grid-size-card.selected {
-  border-color: #00ffcc;
-  background: linear-gradient(180deg, rgba(0, 255, 204, 0.18) 0%, rgba(0, 255, 204, 0.03) 100%);
-  box-shadow: 0 0 18px rgba(0, 255, 204, 0.35);
-}
-
-.grid-size-num {
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 1.2px;
-  color: #00ffcc;
-}
-
-.grid-size-sub {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.65);
 }
 
 /* ==========================================================================

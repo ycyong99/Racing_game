@@ -88,7 +88,7 @@
           </svg>
           <span>INSTALL APP</span>
         </button>
-        <button class="hud-btn highlight" id="btn-open-track-modal" title="Race Setup: car, track & time (T)">
+        <button class="hud-btn highlight" id="btn-open-track-modal" title="Race Setup: all settings (T)">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"></circle>
             <polyline points="12 6 12 12 16 14"></polyline>
@@ -206,197 +206,7 @@
     <div class="countdown-text" id="countdown-text">READY</div>
   </div>
 
-  <!-- Race Setup Modal: car, track, time and grid. Opens at the start of every new game -->
-  <div class="modal-backdrop" id="race-select-modal">
-    <div class="modal-card race-select-card">
-      <div class="modal-header">
-        <h2 class="modal-title">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#00ffcc" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polygon points="12 8 8 12 12 16 16 12 12 8"></polygon>
-          </svg>
-          RACE SETUP
-        </h2>
-        <button class="modal-close-btn" id="btn-close-track-modal">&times;</button>
-      </div>
-
-      <!-- 1. Car Choice & Paint -->
-      <div class="selection-section">
-        <div class="section-heading">
-          <span class="step-num">1</span> CHOOSE YOUR CAR
-        </div>
-        <div class="car-pick-grid">
-          <button class="car-card btn-car-model" data-car="porsche911" data-label="GT Coupe">
-            <span class="car-card-name">GT Coupe</span>
-            <span class="car-card-sub">Rear-engine grand tourer</span>
-          </button>
-          <button class="car-card btn-car-model" data-car="bmw_e30" data-label="Touring Classic">
-            <span class="car-card-name">Touring Classic</span>
-            <span class="car-card-sub">Boxy 80s touring car</span>
-          </button>
-          <button class="car-card btn-car-model" data-car="s2000" data-label="Sport Roadster">
-            <span class="car-card-name">Sport Roadster</span>
-            <span class="car-card-sub">High-revving open top</span>
-          </button>
-          <button class="car-card btn-car-model" data-car="rx7" data-label="Rotary Coupe">
-            <span class="car-card-name">Rotary Coupe</span>
-            <span class="car-card-sub">Light, tuned drift icon</span>
-          </button>
-          <button class="car-card btn-car-model" data-car="r34" data-label="Twin-Turbo GT">
-            <span class="car-card-name">Twin-Turbo GT</span>
-            <span class="car-card-sub">All-wheel-drive street legend</span>
-          </button>
-          <button class="car-card btn-car-model" data-car="concept" data-label="Apex Concept">
-            <span class="car-card-name">Apex Concept</span>
-            <span class="car-card-sub">Procedural hypercar</span>
-          </button>
-        </div>
-        <div class="car-paint-row">
-          <span class="car-paint-label">PAINT</span>
-          <div class="paint-swatches">
-            <div class="paint-swatch selected" data-color="d40b1e" style="background:#d40b1e;" title="Rosso Corsa"></div>
-            <div class="paint-swatch" data-color="0b0c10" style="background:#15161b;" title="Midnight Onyx"></div>
-            <div class="paint-swatch" data-color="00f0ff" style="background:#00f0ff;" title="Electric Cyan"></div>
-            <div class="paint-swatch" data-color="ffd000" style="background:#ffd000;" title="Apex Yellow"></div>
-            <div class="paint-swatch" data-color="39ff14" style="background:#39ff14;" title="Acid Lime"></div>
-            <div class="paint-swatch" data-color="f0f4f8" style="background:#f0f4f8;" title="Pearl White"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 2. Track Choice (4 World-Class Tracks) -->
-      <div class="selection-section">
-        <div class="section-heading">
-          <span class="step-num">2</span> CHOOSE RACE TRACK (1 OF 4)
-        </div>
-        <div class="track-grid">
-          <!-- Track 1: Alpine Apex GP -->
-          <div class="track-card selected" data-track="alpine">
-            <div class="track-card-top">
-              <span class="track-badge">GRAND PRIX</span>
-              <span class="track-length">2.5 KM</span>
-            </div>
-            <div class="track-name">🏔️ Alpine Apex GP</div>
-            <div class="track-desc">Grand Prix circuit featuring high-speed straights, sweeping banked turns, mountain crest elevation, and illuminated tunnel.</div>
-            <div class="track-features">
-              <span>Elevation: 36m</span>
-              <span>21 Waypoints</span>
-              <span>Alpine Forest</span>
-            </div>
-          </div>
-
-          <!-- Track 2: Akina Canyon Touge -->
-          <div class="track-card" data-track="canyon">
-            <div class="track-card-top">
-              <span class="track-badge canyon">DRIFT TOUGE</span>
-              <span class="track-length">2.8 KM</span>
-            </div>
-            <div class="track-name">🏜️ Akina Canyon Touge</div>
-            <div class="track-desc">Technical touge pass carving through sandstone canyon walls, rapid downhill S-curves, and cliffside hairpins.</div>
-            <div class="track-features">
-              <span>Elevation: 48m</span>
-              <span>25 Waypoints</span>
-              <span>Red Rock Mesa</span>
-            </div>
-          </div>
-
-          <!-- Track 3: Neo Tokyo Expressway -->
-          <div class="track-card" data-track="city">
-            <div class="track-card-top">
-              <span class="track-badge city">URBAN SPEEDWAY</span>
-              <span class="track-length">3.2 KM</span>
-            </div>
-            <div class="track-name">🌃 Neo Tokyo Expressway</div>
-            <div class="track-desc">High-speed urban highway viaduct featuring a 700m flat-out straight, massive suspension bridge, and glowing skyscrapers.</div>
-            <div class="track-features">
-              <span>Elevation: 24m</span>
-              <span>22 Waypoints</span>
-              <span>Tokyo Skyline</span>
-            </div>
-          </div>
-
-          <!-- Track 4: Marina Bay Street Circuit -->
-          <div class="track-card" data-track="singapore">
-            <div class="track-card-top">
-              <span class="track-badge street">STREET CIRCUIT</span>
-              <span class="track-length">4.8 KM</span>
-            </div>
-            <div class="track-name">🌉 Marina Bay Street Circuit</div>
-            <div class="track-desc">Walled-in street circuit modelled on Singapore's Grand Prix layout: 90-degree city corners, the Anderson Bridge, the Fullerton hairpin and the bayfront skyline. Best raced at night.</div>
-            <div class="track-features">
-              <span>Flat: 3m</span>
-              <span>23 Corners</span>
-              <span>Marina Bay</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3. Time of Race Choice (Noon, Dusk, Night) -->
-      <div class="selection-section">
-        <div class="section-heading">
-          <span class="step-num">3</span> CHOOSE TIME OF RACE (NOON / DUSK / NIGHT)
-        </div>
-        <div class="time-grid">
-          <!-- Noon -->
-          <div class="time-card selected" data-time="noon">
-            <div class="time-icon">☀️</div>
-            <div class="time-name">NOON</div>
-            <div class="time-time">12:00 PM MIDDAY</div>
-            <div class="time-desc">Brilliant overhead midday sun, crisp shadows, and crystal-clear long-distance visibility.</div>
-          </div>
-
-          <!-- Dusk -->
-          <div class="time-card" data-time="dusk">
-            <div class="time-icon">🌅</div>
-            <div class="time-name">DUSK</div>
-            <div class="time-time">07:30 PM SUNSET</div>
-            <div class="time-desc">Golden hour sunset, burning amber-orange horizon, and dramatic cinematic long shadows.</div>
-          </div>
-
-          <!-- Night -->
-          <div class="time-card" data-time="night">
-            <div class="time-icon">🌙</div>
-            <div class="time-name">NIGHT</div>
-            <div class="time-time">11:45 PM MIDNIGHT</div>
-            <div class="time-desc">Midnight darkness illuminated by car matrix LED headlights, neon billboards, and highway streetlamps.</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 4. Competitor Racers / Grid Size -->
-      <div class="selection-section">
-        <div class="section-heading">
-          <span class="step-num">4</span> CHOOSE COMPETITOR RACERS
-        </div>
-        <div class="grid-size-btn-group">
-          <button class="grid-size-card" data-rivals="3">
-            <span class="grid-size-num">4 CARS</span>
-            <span class="grid-size-sub">3 Competitors</span>
-          </button>
-          <button class="grid-size-card" data-rivals="5">
-            <span class="grid-size-num">6 CARS</span>
-            <span class="grid-size-sub">5 Competitors</span>
-          </button>
-          <button class="grid-size-card selected" data-rivals="7">
-            <span class="grid-size-num">8 CARS</span>
-            <span class="grid-size-sub">7 Competitors (Full Grid)</span>
-          </button>
-          <button class="grid-size-card" data-rivals="9">
-            <span class="grid-size-num">10 CARS</span>
-            <span class="grid-size-sub">9 Competitors (Grand Prix)</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="modal-actions" style="justify-content: space-between; align-items: center;">
-        <div style="font-size: 12px; color: rgba(255,255,255,0.6);">Press <kbd style="background:rgba(255,255,255,0.15); padding:2px 6px; border-radius:3px;">T</kbd> at any time to re-open this setup</div>
-        <button class="action-btn primary pulse-btn" id="btn-start-selected-race">START RACE &rarr;</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- In-Game Settings Modal -->
+  <!-- Settings: opens as the Race Setup page at the start of every new game, and in-game (Esc / T) -->
   <div class="modal-backdrop" id="settings-modal">
     <div class="modal-card">
       <div class="modal-header">
@@ -405,7 +215,7 @@
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          RACE SETTINGS
+          <span class="title-setup">RACE SETUP</span><span class="title-settings">RACE SETTINGS</span>
         </h2>
         <button class="modal-close-btn" id="btn-close-settings">&times;</button>
       </div>
@@ -585,8 +395,11 @@
         <p>Skies, track PBR textures, and plant/rock scans by <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0). Built with three.js (MIT). Vehicle makes are trademarks of their owners; this game is not affiliated with or endorsed by them.</p>
       </div>
 
-      <div class="modal-actions">
+      <div class="modal-actions settings-actions">
+        <div class="settings-hint">Press <kbd>Esc</kbd> or <kbd>T</kbd> to open this page any time</div>
+        <button class="action-btn" id="btn-restart-race">RESTART RACE</button>
         <button class="action-btn primary" id="btn-resume">RESUME RACE</button>
+        <button class="action-btn primary pulse-btn" id="btn-start-race">START RACE &rarr;</button>
       </div>
     </div>
   </div>

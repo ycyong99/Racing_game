@@ -174,8 +174,8 @@ class GameEngine {
     this.initShaderWarmup();
     this.isRunning = true;
 
-    // Every new game opens on the Race Setup screen (car, track, time, grid size); the start
-    // lights hold until the player presses START RACE
+    // Every new game opens on the full Settings page (car, track, time, rivals, controls...);
+    // the start lights hold until the player presses START RACE
     this.openRaceSetup();
 
     this.startCountdown();
@@ -288,7 +288,7 @@ class GameEngine {
 
   updateCountdown(dt) {
     if (this.raceState.status !== 'COUNTDOWN') return;
-    if (this.isRaceSelectOpen()) return; // hold the lights while the player is choosing a race
+    if (this.isSettingsOpen()) return; // hold the lights while the player is choosing a race
 
     this.raceState.countdownTimer -= dt;
     const t = this.raceState.countdownTimer;
@@ -535,17 +535,40 @@ class GameEngine {
     navigator.wakeLock.request('screen').then(lock => { this.wakeLock = lock; }).catch(() => {});
   }
 
-  openRaceSetup() {
+  // Settings page. In setup mode (new game, NEW RACE SETUP) it leads with START RACE;
+  // opened mid-race it offers RESUME and RESTART instead.
+  openSettings(setupMode) {
     const finishModal = document.getElementById('finish-modal');
     if (finishModal) finishModal.classList.remove('active');
-    const trackModal = document.getElementById('race-select-modal');
-    if (trackModal) trackModal.classList.add('active');
+    const modal = document.getElementById('settings-modal');
+    if (!modal) return;
+    modal.classList.toggle('setup-mode', !!setupMode);
+    modal.classList.add('active');
+    const card = modal.querySelector('.modal-card');
+    if (card && setupMode) card.scrollTop = 0;
     if (this.syncCarModelUI) this.syncCarModelUI();
   }
 
-  isRaceSelectOpen() {
-    const trackModal = document.getElementById('race-select-modal');
-    return !!(trackModal && trackModal.classList.contains('active'));
+  openRaceSetup() {
+    this.openSettings(true);
+  }
+
+  closeSettings() {
+    const modal = document.getElementById('settings-modal');
+    if (!modal) return;
+    modal.classList.remove('active', 'setup-mode');
+    // Closed after a finished race without pressing START: begin a new race anyway
+    if (this.raceState.status === 'FINISHED') this.restartRace();
+  }
+
+  toggleSettings() {
+    if (this.isSettingsOpen()) this.closeSettings();
+    else this.openSettings(this.raceState.status === 'FINISHED');
+  }
+
+  isSettingsOpen() {
+    const modal = document.getElementById('settings-modal');
+    return !!(modal && modal.classList.contains('active'));
   }
 
   // Emergency respawn: put the car back on the centre line at its current track position
@@ -791,17 +814,24 @@ class GameEngine {
     });
 
     const btnSettings = document.getElementById('btn-settings');
-    const settingsModal = document.getElementById('settings-modal');
+    const btnOpenSetup = document.getElementById('btn-open-track-modal');
     const btnCloseSettings = document.getElementById('btn-close-settings');
     const btnResume = document.getElementById('btn-resume');
-
-    const toggleModal = () => {
-      if (settingsModal) settingsModal.classList.toggle('active');
+    const startNewRace = () => {
+      const modal = document.getElementById('settings-modal');
+      if (modal) modal.classList.remove('active', 'setup-mode');
+      // Full restart: puts cars back on the grid, not just the timer
+      this.restartRace();
     };
 
-    if (btnSettings) btnSettings.addEventListener('click', toggleModal);
-    if (btnCloseSettings) btnCloseSettings.addEventListener('click', toggleModal);
-    if (btnResume) btnResume.addEventListener('click', toggleModal);
+    if (btnSettings) btnSettings.addEventListener('click', () => this.toggleSettings());
+    if (btnOpenSetup) btnOpenSetup.addEventListener('click', () => this.toggleSettings());
+    if (btnCloseSettings) btnCloseSettings.addEventListener('click', () => this.closeSettings());
+    if (btnResume) btnResume.addEventListener('click', () => this.closeSettings());
+    ['btn-start-race', 'btn-restart-race'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener('click', startNewRace);
+    });
 
     const btnRestart = document.getElementById('btn-restart');
     if (btnRestart) btnRestart.addEventListener('click', () => this.restartRace());
@@ -846,7 +876,6 @@ class GameEngine {
     const paintSwatches = document.querySelectorAll('.paint-swatch');
     paintSwatches.forEach(swatch => {
       swatch.addEventListener('click', () => {
-        // Race Setup and Settings both have swatches: keep them in step
         const col = swatch.getAttribute('data-color');
         paintSwatches.forEach(s => s.classList.toggle('selected', s.getAttribute('data-color') === col));
         const colorHex = parseInt(col, 16);
@@ -896,47 +925,6 @@ class GameEngine {
       });
     });
 
-    // Track & Time Modal Handlers
-    const trackModal = document.getElementById('race-select-modal');
-    const btnOpenTrack = document.getElementById('btn-open-track-modal');
-    const btnCloseTrack = document.getElementById('btn-close-track-modal');
-    const btnStartRace = document.getElementById('btn-start-selected-race');
-
-    const toggleTrackModal = () => {
-      if (!trackModal) return;
-      trackModal.classList.toggle('active');
-      // Closed after a finished race without pressing START: begin a new race anyway
-      if (!trackModal.classList.contains('active') && this.raceState.status === 'FINISHED') this.restartRace();
-    };
-
-    if (btnOpenTrack) btnOpenTrack.addEventListener('click', toggleTrackModal);
-    if (btnCloseTrack) btnCloseTrack.addEventListener('click', toggleTrackModal);
-    if (btnStartRace) {
-      btnStartRace.addEventListener('click', () => {
-        if (trackModal) trackModal.classList.remove('active');
-        // Full restart: puts cars back on the grid, not just the timer
-        this.restartRace();
-      });
-    }
-
-    // Interactive Track Cards (Modal)
-    const trackCards = document.querySelectorAll('.track-card');
-    trackCards.forEach(card => {
-      card.addEventListener('click', () => {
-        const trk = card.getAttribute('data-track');
-        this.loadTrack(trk);
-      });
-    });
-
-    // Interactive Time Cards (Modal)
-    const timeCards = document.querySelectorAll('.time-card');
-    timeCards.forEach(card => {
-      card.addEventListener('click', () => {
-        const tm = card.getAttribute('data-time');
-        this.setTimeOfDay(tm);
-      });
-    });
-
     // Settings Modal Track Option Buttons
     const trackBtns = document.querySelectorAll('.btn-track-opt');
     trackBtns.forEach(btn => {
@@ -952,15 +940,6 @@ class GameEngine {
       btn.addEventListener('click', () => {
         const tm = btn.getAttribute('data-time');
         this.setTimeOfDay(tm);
-      });
-    });
-
-    // Grid Size Cards (Race Select Modal)
-    const gridCards = document.querySelectorAll('.grid-size-card');
-    gridCards.forEach(card => {
-      card.addEventListener('click', () => {
-        const count = parseInt(card.getAttribute('data-rivals'), 10);
-        this.setCompetitorCount(count);
       });
     });
 
@@ -1072,19 +1051,11 @@ class GameEngine {
   }
 
   syncTrackAndTimeUI() {
-    const trackCards = document.querySelectorAll('.track-card');
-    trackCards.forEach(c => {
-      c.classList.toggle('selected', c.getAttribute('data-track') === this.currentTrackId);
-    });
     const trackBtns = document.querySelectorAll('.btn-track-opt');
     trackBtns.forEach(b => {
       b.classList.toggle('selected', b.getAttribute('data-track') === this.currentTrackId);
     });
 
-    const timeCards = document.querySelectorAll('.time-card');
-    timeCards.forEach(c => {
-      c.classList.toggle('selected', c.getAttribute('data-time') === this.currentTimeOfDay);
-    });
     const timeBtns = document.querySelectorAll('.btn-time-opt');
     timeBtns.forEach(b => {
       b.classList.toggle('selected', b.getAttribute('data-time') === this.currentTimeOfDay);
@@ -1127,10 +1098,6 @@ class GameEngine {
 
   syncCompetitorUI() {
     const rivalCount = this.aiManager ? this.aiManager.rivalCount : 7;
-    const gridCards = document.querySelectorAll('.grid-size-card');
-    gridCards.forEach(c => {
-      c.classList.toggle('selected', parseInt(c.getAttribute('data-rivals'), 10) === rivalCount);
-    });
     const rivalBtns = document.querySelectorAll('.btn-rivals-opt');
     rivalBtns.forEach(b => {
       b.classList.toggle('selected', parseInt(b.getAttribute('data-rivals'), 10) === rivalCount);
@@ -1334,13 +1301,9 @@ class GameEngine {
     if (window.Input.consumeResetCar()) {
       this.respawnPlayerOnTrack();
     }
-    if (window.Input.consumeToggleSettings()) {
-      const settingsModal = document.getElementById('settings-modal');
-      if (settingsModal) settingsModal.classList.toggle('active');
-    }
-    if (window.Input.consumeToggleTrackModal()) {
-      const trackModal = document.getElementById('race-select-modal');
-      if (trackModal) trackModal.classList.toggle('active');
+    // Esc/Tab and T open the same page (single | so both key flags are consumed)
+    if (window.Input.consumeToggleSettings() | window.Input.consumeToggleTrackModal()) {
+      this.toggleSettings();
     }
 
     // 2. State & Race Updates
@@ -1349,7 +1312,7 @@ class GameEngine {
 
     // Allow instant launch if player hits gas/brake or starts steering
     // (pedals/keys only: tipping the phone in full-tilt mode must not jump the start)
-    if (this.raceState.status === 'COUNTDOWN' && !this.isRaceSelectOpen() &&
+    if (this.raceState.status === 'COUNTDOWN' && !this.isSettingsOpen() &&
         (window.Input.manualThrottle > 0 || window.Input.manualBrake > 0)) {
       this.raceState.status = 'RACING';
       const overlay = document.getElementById('countdown-overlay');
